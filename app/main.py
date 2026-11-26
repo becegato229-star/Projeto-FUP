@@ -11,7 +11,7 @@ from typing import List, Optional
 
 import pandas as pd
 from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
+from fastapi.responses import StreamingResponse, FileResponse, JSONResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select, SQLModel
 from sqlalchemy.exc import IntegrityError
@@ -2500,6 +2500,109 @@ def baixar_backup(senha: str = Form(""), session: Session = Depends(get_session)
         filename=nome_zip,
         background=BackgroundTask(_apagar_pasta_temporaria, pasta_tmp),
     )
+
+
+# ---------------------------------------------------------------------
+# PCP — restaurar o banco (levar o pcp.db de um computador para o servidor)
+# ---------------------------------------------------------------------
+@app.post("/api/pcp/restaurar-banco")
+async def pcp_restaurar_banco(arquivo: UploadFile = File(...), senha: str = Form(""),
+                              session: Session = Depends(get_session)):
+    """Troca o banco do PCP pelo arquivo enviado. Exige a senha de
+    administrador e guarda uma cópia do banco atual antes de trocar."""
+    import sqlite3
+    import tempfile
+
+    if not senha_definida(session):
+        raise HTTPException(403, "Defina a senha de administrador primeiro (Configurações › Backup).")
+    if not conferir_senha(session, senha):
+        raise HTTPException(401, "Senha errada. Nada foi alterado.")
+    conteudo = await arquivo.read()
+    if not conteudo.startswith(b"SQLite format 3\x00"):
+        raise HTTPException(400, "Esse arquivo não é um banco do PCP (pcp.db). Nada foi alterado.")
+
+    destino = str(pcp_main.DB_PATH)
+    with tempfile.TemporaryDirectory() as tmp:
+        caminho_novo = os.path.join(tmp, "novo.db")
+        with open(caminho_novo, "wb") as f:
+            f.write(conteudo)
+        novo = sqlite3.connect(caminho_novo)
+        try:
+            tabelas = {r[0] for r in novo.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            faltam = {"itens", "carteira", "ordens_producao"} - tabelas
+            if faltam:
+                raise HTTPException(400, "Esse arquivo não parece ser o banco do PCP "
+                                         f"(faltam as tabelas: {', '.join(sorted(faltam))}). Nada foi alterado.")
+            copia = None
+            if os.path.exists(destino):
+                copia = f"{destino}.antes-restauracao-{datetime.now():%Y%m%d-%H%M%S}"
+                atual, bkp = sqlite3.connect(destino), sqlite3.connect(copia)
+                try:
+                    atual.backup(bkp)
+                finally:
+                    bkp.close()
+                    atual.close()
+            dst = sqlite3.connect(destino)
+            try:
+                novo.backup(dst)
+                contagem = {t: dst.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                            for t in ("itens", "carteira", "ordens_producao")}
+            finally:
+                dst.close()
+        finally:
+            novo.close()
+
+    # tabelas que o PCP criou depois que esse banco foi gerado
+    con = pcp_main.connect()
+    try:
+        pcp_main.create_schema(con)
+    finally:
+        con.close()
+    return {"sucesso": True, "contagem": contagem,
+            "copia_anterior": os.path.basename(copia) if copia else None}
+
+
+@app.get("/restaurar-pcp")
+def tela_restaurar_pcp():
+    return HTMLResponse("""<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restaurar banco do PCP</title>
+<style>
+  body { font-family: system-ui, Arial, sans-serif; background: #f1f5f9; color: #1e293b; margin: 0; padding: 40px 16px; }
+  .card { max-width: 480px; margin: 0 auto; background: #fff; border-radius: 10px; padding: 24px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  h1 { font-size: 18px; margin: 0 0 6px; } p { font-size: 13px; color: #64748b; line-height: 1.5; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
+  input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+  button { margin-top: 18px; width: 100%; padding: 10px; border: none; border-radius: 6px; background: #1e293b; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  #res { margin-top: 14px; font-size: 13px; } .ok { color: #15803d; } .erro { color: #dc2626; }
+</style></head><body>
+<div class="card">
+  <h1>Restaurar banco do PCP</h1>
+  <p>Envia um arquivo <b>pcp.db</b> e troca todos os dados do PCP neste servidor por ele.
+     O banco atual é guardado antes, como cópia de segurança.</p>
+  <form id="f">
+    <label for="arq">Arquivo pcp.db</label><input id="arq" name="arquivo" type="file" accept=".db" required>
+    <label for="senha">Senha de administrador do FlowLog</label><input id="senha" name="senha" type="password" required>
+    <button id="btn" type="submit">Restaurar</button>
+  </form>
+  <div id="res"></div>
+</div>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('btn'), res = document.getElementById('res');
+  btn.disabled = true; btn.textContent = 'Enviando...'; res.textContent = '';
+  try {
+    const r = await fetch('/api/pcp/restaurar-banco', { method: 'POST', body: new FormData(e.target) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || ('Erro ' + r.status));
+    res.className = 'ok';
+    res.textContent = `Pronto! ${d.contagem.itens} itens, ${d.contagem.carteira} linhas de carteira e ${d.contagem.ordens_producao} OPs agora no PCP.`;
+  } catch (err) { res.className = 'erro'; res.textContent = err.message; }
+  btn.disabled = false; btn.textContent = 'Restaurar';
+});
+</script></body></html>""")
 
 
 # ---------------------------------------------------------------------
