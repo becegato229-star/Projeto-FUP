@@ -407,7 +407,9 @@
     { id: 'fup', nome: 'FUP', icone: '<path d="M8 3h8v3H8z"></path><path d="M6 4.5H5V21h14V4.5h-1"></path><path d="M8 11h8M8 15h5"></path>' },
     { id: 'posvenda', nome: 'Pós-venda', icone: '<path d="M14.5 6.5a4 4 0 0 0-5 5L3 18l3 3 6.5-6.5a4 4 0 0 0 5-5l-2.5 2.5-2.5-.5-.5-2.5z"></path>' },
     { id: 'cobranca', nome: 'Cobrança', icone: '<rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="3"></circle>' },
-    { id: 'terceirizacao', nome: 'Terceirização', icone: '<path d="M2 21V10l6 4v-4l6 4V6h8v15z"></path>' }
+    { id: 'terceirizacao', nome: 'Terceirização', icone: '<path d="M2 21V10l6 4v-4l6 4V6h8v15z"></path>' },
+    // PCP: app próprio montado em /pcp/ (sai do FlowLog, não é uma tela daqui)
+    { id: 'pcp', nome: 'PCP', href: '/pcp/', icone: '<path d="M12 2 2 7l10 5 10-5z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path>' }
   ];
   const MENU2 = [
     { id: 'dashboard', nome: 'Dashboard', icone: '<path d="M4 20V10M10 20V4M16 20v-7M2 20h20"></path>' },
@@ -416,9 +418,9 @@
   FL.contagens = {};
 
   function htmlItem(m, atual) {
-    const pronta = !!FL.telas[m.id];
+    const pronta = !!m.href || !!FL.telas[m.id];
     const qtd = FL.contagens[m.id];
-    return `<a class="fl-item" href="#${m.id}" ${m.id === atual ? 'aria-current="page"' : ''}>
+    return `<a class="fl-item" href="${m.href || '#' + m.id}" ${m.id === atual ? 'aria-current="page"' : ''}>
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${m.icone}</svg>
       <span class="nome">${esc(m.nome)}</span>${qtd ? `<span class="qtd">${esc(qtd)}</span>` : ''}${pronta ? '' : '<span class="velho" title="Ainda na tela antiga">1.0</span>'}</a>`;
   }

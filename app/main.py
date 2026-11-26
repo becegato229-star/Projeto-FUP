@@ -127,6 +127,9 @@ async def on_startup():
     asyncio.create_task(loop_captura_diaria(engine))
     # v2 (25/11): canhotos da pasta do Google Drive, a cada 3 horas (sem Drive configurado, não faz nada)
     asyncio.create_task(loop_sincronizacao(engine))
+    # PCP montado em /pcp: app montado não dispara o próprio startup, então
+    # o FlowLog chama (cria as tabelas do PCP e liga as tarefas dele)
+    await pcp_main.startup()
 
 
 # ---------------------------------------------------------------------
@@ -2569,6 +2572,21 @@ async def importar_qualquer_planilha(files: List[UploadFile] = File(...), sessio
 # Frontend estático
 # ---------------------------------------------------------------------
 app.mount("/static", StaticFiles(directory="static"), name="static")
+
+
+# ---------------------------------------------------------------------
+# PCP — app próprio (pasta pcp_mubec/, banco próprio pcp.db) montado em /pcp
+# ---------------------------------------------------------------------
+import importlib.util
+import sys
+from pathlib import Path as _Path
+
+_PCP_DIR = _Path(__file__).resolve().parent.parent / "pcp_mubec"
+sys.path.append(str(_PCP_DIR))  # o PCP importa o próprio pacote como "pcp"
+_spec = importlib.util.spec_from_file_location("pcp_main", _PCP_DIR / "main.py")
+pcp_main = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pcp_main)
+app.mount("/pcp", pcp_main.app)
 
 
 @app.get("/novo")

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PCP MUBEC</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; }
+    body { margin: 0; background: #f6f5f1; color: #2c2c2a; }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+    .sub { color: #6b6a65; font-size: 13px; margin-bottom: 24px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px,1fr)); gap: 10px; margin-bottom: 28px; }
+    .card { background: #fff; border: 1px solid #e4e2da; border-radius: 12px; padding: 14px; }
+    .card .n { font-size: 22px; font-weight: 600; }
+    .card .l { font-size: 12px; color: #6b6a65; }
+    section { background: #fff; border: 1px solid #e4e2da; border-radius: 12px; padding: 18px; margin-bottom: 18px; }
+    h2 { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #efeee8; }
+    th { color: #6b6a65; font-weight: 500; }
+    form.inline { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    input, select, button { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid #d3d1c7; background: #fff; }
+    button { background: #2c2c2a; color: #fff; border: none; cursor: pointer; }
+    .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 28px; }
+    .actions form { background: #fff; border: 1px solid #e4e2da; border-radius: 12px; padding: 14px; flex: 1; min-width: 240px; }
+    .actions h3 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
+    .actions p { font-size: 12px; color: #6b6a65; margin: 0 0 10px; }
+    code { background: #efeee8; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>PCP MUBEC</h1>
+  <div class="sub">Banco: <code>{{ db_path }}</code></div>
+
+  <div class="cards">
+    {% for k, v in counts.items() %}
+    <div class="card"><div class="n">{{ v }}</div><div class="l">{{ k }}</div></div>
+    {% endfor %}
+  </div>
+
+  <div class="actions">
+    <form action="/importar" method="post" enctype="multipart/form-data">
+      <h3>Importar feeds</h3>
+      <p>Atualiza carteira, estoque e compras a partir de um .xlsx.</p>
+      <input type="file" name="arquivo" accept=".xlsx" required>
+      <button type="submit">Importar</button>
+    </form>
+    <form action="/rebuild" method="post" enctype="multipart/form-data">
+      <h3>Recriar do zero</h3>
+      <p>Apaga e refaz tudo (semente + feeds). Use na migração inicial.</p>
+      <input type="file" name="arquivo" accept=".xlsx" required>
+      <button type="submit">Recriar</button>
+    </form>
+  </div>
+
+  <section>
+    <h2>Carteira por situação</h2>
+    <table>
+      <tr><th>Situação</th><th>Linhas</th></tr>
+      {% for sit, n in carteira %}<tr><td>{{ sit }}</td><td>{{ n }}</td></tr>{% endfor %}
+    </table>
+  </section>
+
+  <section>
+    <h2>Fila de cadastro ({{ counts['cadastro_pendente'] }})</h2>
+    <table>
+      <tr><th>Código</th><th>Descrição</th><th>Origem</th><th>Registrar</th></tr>
+      {% for cod, desc, origem in pendentes %}
+      <tr>
+        <td>{{ cod }}</td>
+        <td>{{ desc or '—' }}</td>
+        <td>{{ origem }}</td>
+        <td>
+          <form class="inline" action="/pendentes/{{ cod }}" method="post">
+            <input type="text" name="descricao" value="{{ desc or '' }}" placeholder="descrição">
+            <select name="politica">
+              <option value="">política…</option>
+              <option value="estoque">estoque</option>
+              <option value="sob_demanda">sob demanda</option>
+            </select>
+            <button type="submit">OK</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+  </section>
+</div>
+</body>
+</html>
