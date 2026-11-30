@@ -2743,10 +2743,28 @@ def _pcp_cookie_valido(valor: Optional[str]) -> bool:
         return _hmac.compare_digest(valor, _pcp_assinar(session, int(expira)))
 
 
+# Telas avulsas do PCP abertas sem senha (Gráfico 3m, Solicitações, Consulta
+# de Estoque) — só as páginas, os logos e exatamente as APIs que elas chamam.
+_PCP_LIVRE = [
+    ("GET", re.compile(r"/pcp/(relatorio/vendas|solicitacoes|estoque-view)/?")),
+    ("GET", re.compile(r"/pcp/(mubec-forma-cor|mubec-horizontal-branco)\.svg")),
+    ("GET", re.compile(r"/pcp/api/vendas-semanais")),
+    ("GET", re.compile(r"/pcp/api/solicitacoes")),
+    ("PUT", re.compile(r"/pcp/api/solicitacoes/\d+/resposta")),
+    ("GET", re.compile(r"/pcp/api/estoque/consulta/[^/]+")),
+]
+
+
+def _pcp_rota_livre(metodo: str, caminho: str) -> bool:
+    return any(metodo == m and r.fullmatch(caminho) for m, r in _PCP_LIVRE)
+
+
 @app.middleware("http")
 async def _portao_pcp(request, call_next):
     caminho = request.url.path
-    if (caminho == "/pcp" or caminho.startswith("/pcp/")) and not _pcp_cookie_valido(request.cookies.get(_PCP_COOKIE)):
+    if (caminho == "/pcp" or caminho.startswith("/pcp/")) \
+            and not _pcp_rota_livre(request.method, caminho) \
+            and not _pcp_cookie_valido(request.cookies.get(_PCP_COOKIE)):
         if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
             return RedirectResponse(f"/pcp-entrar?volta={_quote(caminho)}", status_code=303)
         return JSONResponse(status_code=401, content={"detail": "Entre no PCP com a senha."})
