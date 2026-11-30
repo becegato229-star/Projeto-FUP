@@ -235,7 +235,7 @@ def definir_senha(session: Session, nova: str, por: Optional[str]) -> None:
 # Senhas por tela (19/11): Cobrança (Silvia) e Pós-venda (Norma). A senha de
 # administrador (Rian) abre todas. Guardadas só como hash, nunca no código.
 # ---------------------------------------------------------------------
-TELAS_COM_SENHA = {"cobranca": "Cobrança", "posvenda": "Pós-venda"}
+TELAS_COM_SENHA = {"cobranca": "Cobrança", "posvenda": "Pós-venda", "pcp": "PCP"}
 _TENTATIVAS_TELA: dict = {}
 
 

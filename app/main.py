@@ -10,7 +10,7 @@ from datetime import date, datetime
 from typing import List, Optional
 
 import pandas as pd
-from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException, Query
+from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse, FileResponse, JSONResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select, SQLModel
@@ -2693,6 +2693,114 @@ _spec = importlib.util.spec_from_file_location("pcp_main", _PCP_DIR / "main.py")
 pcp_main = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pcp_main)
 app.mount("/pcp", pcp_main.app)
+
+
+# --- Senha do PCP ----------------------------------------------------
+# Conferida NO SERVIDOR: sem o cookie de acesso, nada em /pcp é entregue (nem
+# página nem dado). A senha é a "senha de tela" do PCP (Configurações, guardada
+# com hash no banco — nunca no código) ou a de administrador.
+import hmac as _hmac
+import time as _time
+from urllib.parse import quote as _quote
+from fastapi.responses import RedirectResponse
+from .configuracoes import conferir_senha_tela
+from .models import Configuracao
+
+_PCP_COOKIE = "pcp_acesso"
+_PCP_VALIDADE_SEG = 12 * 3600
+
+
+def _pcp_chave(session: Session) -> bytes:
+    """Segredo que assina o cookie (gerado uma vez, fica no banco). Inclui o
+    hash da senha do PCP: trocar a senha derruba todos os acessos já dados."""
+    cfg = session.get(Configuracao, "pcp_cookie_segredo")
+    if not cfg or not cfg.valor:
+        cfg = cfg or Configuracao(chave="pcp_cookie_segredo")
+        cfg.valor = os.urandom(32).hex()
+        session.add(cfg)
+        session.commit()
+    senha = session.get(Configuracao, "senha_tela_pcp")
+    return f"{cfg.valor}|{(senha.valor if senha else '') or ''}".encode()
+
+
+def _pcp_assinar(session: Session, expira: int) -> str:
+    assinatura = _hmac.new(_pcp_chave(session), str(expira).encode(), "sha256").hexdigest()
+    return f"{expira}.{assinatura}"
+
+
+def _pcp_cookie_valido(valor: Optional[str]) -> bool:
+    expira, _, _ = (valor or "").partition(".")
+    if not expira.isdigit() or int(expira) < _time.time():
+        return False
+    with Session(engine) as session:
+        return _hmac.compare_digest(valor, _pcp_assinar(session, int(expira)))
+
+
+@app.middleware("http")
+async def _portao_pcp(request, call_next):
+    caminho = request.url.path
+    if (caminho == "/pcp" or caminho.startswith("/pcp/")) and not _pcp_cookie_valido(request.cookies.get(_PCP_COOKIE)):
+        if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+            return RedirectResponse(f"/pcp-entrar?volta={_quote(caminho)}", status_code=303)
+        return JSONResponse(status_code=401, content={"detail": "Entre no PCP com a senha."})
+    return await call_next(request)
+
+
+@app.post("/api/pcp/entrar")
+def pcp_entrar(request: Request, senha: str = Form(""), session: Session = Depends(get_session)):
+    if not conferir_senha_tela(session, "pcp", senha):
+        raise HTTPException(401, "Senha errada.")
+    resp = JSONResponse({"ok": True})
+    https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    resp.set_cookie(_PCP_COOKIE, _pcp_assinar(session, int(_time.time()) + _PCP_VALIDADE_SEG),
+                    httponly=True, samesite="lax", secure=https, path="/pcp")
+    return resp
+
+
+@app.get("/pcp-entrar")
+def tela_entrar_pcp():
+    return HTMLResponse("""<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entrar no PCP</title>
+<style>
+  body { font-family: system-ui, Arial, sans-serif; background: #f1f5f9; color: #1e293b; margin: 0; padding: 60px 16px; }
+  .card { max-width: 340px; margin: 0 auto; background: #fff; border-radius: 10px; padding: 26px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  h1 { font-size: 19px; margin: 0 0 4px; } p { font-size: 13px; color: #64748b; margin: 0 0 16px; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 18px; letter-spacing: 4px; text-align: center; }
+  button { margin-top: 14px; width: 100%; padding: 10px; border: none; border-radius: 6px; background: #1e293b; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .6; }
+  #erro { color: #dc2626; font-size: 13px; margin-top: 10px; min-height: 18px; }
+  a { display: block; text-align: center; margin-top: 16px; font-size: 13px; color: #64748b; }
+</style></head><body>
+<div class="card">
+  <h1>🔒 PCP MUBEC</h1>
+  <p>Digite a senha para entrar.</p>
+  <form id="f">
+    <input id="senha" name="senha" type="password" inputmode="numeric" autocomplete="current-password" autofocus required>
+    <button id="btn" type="submit">Entrar</button>
+  </form>
+  <div id="erro"></div>
+  <a href="/novo">← Voltar ao FlowLog</a>
+</div>
+<script>
+const volta = new URLSearchParams(location.search).get('volta') || '';
+const destino = volta === '/pcp' || volta.startsWith('/pcp/') ? volta : '/pcp/';
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('btn'), erro = document.getElementById('erro');
+  btn.disabled = true; erro.textContent = '';
+  try {
+    const r = await fetch('/api/pcp/entrar', { method: 'POST', body: new FormData(e.target) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || ('Erro ' + r.status));
+    location.href = destino;
+  } catch (err) {
+    erro.textContent = err.message;
+    document.getElementById('senha').select();
+  }
+  btn.disabled = false;
+});
+</script></body></html>""")
 
 
 @app.get("/novo")
