@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS itens (
     estoque_alvo  REAL DEFAULT 0,
     peso_m        REAL,
     tem_dobra     INTEGER DEFAULT 0,  -- 1 se o item passa pela etapa de dobra
+    curva         TEXT,               -- 'Curva A' | 'Curva B/C'
     producao_continua INTEGER DEFAULT 0  -- 1 = produzido continuamente, não entra na Lista de Falta/OPs
 );
 
@@ -101,6 +102,7 @@ CREATE TABLE IF NOT EXISTS ordens_producao (
     acabamento   TEXT,
     data_criacao DATE,
     origem       TEXT,             -- 'demanda' | 'manual'
+    pedido       INTEGER,          -- pedido da carteira atendido (sob_demanda: 1 OP por pedido)
     FOREIGN KEY (item_codigo) REFERENCES itens(codigo)
 );
 

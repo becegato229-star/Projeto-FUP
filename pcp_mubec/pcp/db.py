@@ -18,6 +18,19 @@ def connect(db_path=DB_PATH):
     return con
 
 
+# Colunas que entraram depois da tabela existir: CREATE TABLE IF NOT EXISTS não
+# mexe em tabela já criada, então elas são acrescentadas aqui quando faltarem.
+_COLUNAS_ACRESCENTADAS = {
+    "itens": {"curva": "TEXT"},
+    "ordens_producao": {"pedido": "INTEGER"},
+}
+
+
 def create_schema(con):
     con.executescript(SCHEMA.read_text(encoding="utf-8"))
+    for tabela, colunas in _COLUNAS_ACRESCENTADAS.items():
+        existentes = {r[1] for r in con.execute(f"PRAGMA table_info({tabela})")}
+        for coluna, tipo in colunas.items():
+            if coluna not in existentes:
+                con.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
     con.commit()

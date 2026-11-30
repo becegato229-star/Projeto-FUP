@@ -6,7 +6,7 @@ const api = async (path, opts = {}) => {
   const r = await fetch(path, opts);
   if (!r.ok) {
     const err = await r.json().catch(() => ({}));
-    throw new Error(err.detail || r.statusText);
+    throw new Error(err.detail || r.statusText || `Erro ${r.status} no servidor`);
   }
   return r.json();
 };
