@@ -2686,6 +2686,9 @@ from pathlib import Path as _Path
 
 _PCP_DIR = _Path(__file__).resolve().parent.parent / "pcp_mubec"
 sys.path.append(str(_PCP_DIR))  # o PCP importa o próprio pacote como "pcp"
+# Banco do PCP na mesma pasta do banco do FlowLog (no Railway, o volume — senão
+# some a cada deploy), a menos que PCP_DB_PATH diga outro lugar.
+os.environ.setdefault("PCP_DB_PATH", os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "pcp.db"))
 _spec = importlib.util.spec_from_file_location("pcp_main", _PCP_DIR / "main.py")
 pcp_main = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pcp_main)
