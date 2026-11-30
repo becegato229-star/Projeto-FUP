@@ -2567,16 +2567,23 @@ def tela_restaurar_pcp():
     return HTMLResponse("""<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Restaurar banco do PCP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;700;900&display=swap">
+<link rel="icon" href="/static/mubec-logo.svg">
 <style>
-  body { font-family: system-ui, Arial, sans-serif; background: #f1f5f9; color: #1e293b; margin: 0; padding: 40px 16px; }
-  .card { max-width: 480px; margin: 0 auto; background: #fff; border-radius: 10px; padding: 24px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
-  h1 { font-size: 18px; margin: 0 0 6px; } p { font-size: 13px; color: #64748b; line-height: 1.5; }
-  label { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
-  input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
-  button { margin-top: 18px; width: 100%; padding: 10px; border: none; border-radius: 6px; background: #1e293b; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
-  button:disabled { opacity: .6; cursor: default; }
-  #res { margin-top: 14px; font-size: 13px; } .ok { color: #15803d; } .erro { color: #dc2626; }
+  :root { --verde:#48D597; --verde-hover:#3BC487; --cinza:#717C7D; --c3:#D9DCDC; --r-card:0 18px 0 18px; --r-btn:0 10px 0 10px; --r-badge:0 6px 0 6px; }
+  body { font-family: "DM Sans", Arial, sans-serif; background: #000000; color: #000000; margin: 0; padding: 56px 16px; }
+  .marca { display: block; margin: 0 auto 28px; height: 34px; }
+  .card { margin: 0 auto; background: #FFFFFF; border-radius: var(--r-card); padding: 28px; }
+  h1 { font-size: 22px; font-weight: 700; margin: 0 0 6px; } p { font-size: 13px; color: #4D5556; line-height: 1.5; }
+  label { display: block; font-size: 13px; font-weight: 700; margin: 14px 0 6px; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--c3); border-radius: var(--r-badge); font: inherit; font-size: 14px; }
+  button { margin-top: 18px; width: 100%; min-height: 44px; border: none; border-radius: var(--r-btn); background: var(--verde); color: #000000; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+  button:hover { background: var(--verde-hover); } button:disabled { opacity: .6; cursor: default; }
+  :focus-visible { outline: 2px solid #000000; outline-offset: 2px; }
+  .card { max-width: 480px; }
+  #res { margin-top: 14px; font-size: 13px; } .ok { color: #1E7A52; font-weight: 700; } .erro { color: #8A2C0D; font-weight: 700; }
 </style></head><body>
+<img class="marca" src="/static/mubec-logo.svg" alt="MUBEC">
 <div class="card">
   <h1>Restaurar banco do PCP</h1>
   <p>Envia um arquivo <b>pcp.db</b> e troca todos os dados do PCP neste servidor por ele.
@@ -2762,25 +2769,34 @@ def tela_entrar_pcp():
     return HTMLResponse("""<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Entrar no PCP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;700;900&display=swap">
+<link rel="icon" href="/static/mubec-logo.svg">
 <style>
-  body { font-family: system-ui, Arial, sans-serif; background: #f1f5f9; color: #1e293b; margin: 0; padding: 60px 16px; }
-  .card { max-width: 340px; margin: 0 auto; background: #fff; border-radius: 10px; padding: 26px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
-  h1 { font-size: 19px; margin: 0 0 4px; } p { font-size: 13px; color: #64748b; margin: 0 0 16px; }
-  input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 18px; letter-spacing: 4px; text-align: center; }
-  button { margin-top: 14px; width: 100%; padding: 10px; border: none; border-radius: 6px; background: #1e293b; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
-  button:disabled { opacity: .6; }
-  #erro { color: #dc2626; font-size: 13px; margin-top: 10px; min-height: 18px; }
-  a { display: block; text-align: center; margin-top: 16px; font-size: 13px; color: #64748b; }
+  :root { --verde:#48D597; --verde-hover:#3BC487; --cinza:#717C7D; --c3:#D9DCDC; --r-card:0 18px 0 18px; --r-btn:0 10px 0 10px; --r-badge:0 6px 0 6px; }
+  body { font-family: "DM Sans", Arial, sans-serif; background: #000000; color: #000000; margin: 0; padding: 56px 16px; }
+  .marca { display: block; margin: 0 auto 28px; height: 34px; }
+  .card { margin: 0 auto; background: #FFFFFF; border-radius: var(--r-card); padding: 28px; }
+  h1 { font-size: 22px; font-weight: 700; margin: 0 0 6px; } p { font-size: 13px; color: #4D5556; line-height: 1.5; }
+  label { display: block; font-size: 13px; font-weight: 700; margin: 14px 0 6px; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--c3); border-radius: var(--r-badge); font: inherit; font-size: 14px; }
+  button { margin-top: 18px; width: 100%; min-height: 44px; border: none; border-radius: var(--r-btn); background: var(--verde); color: #000000; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+  button:hover { background: var(--verde-hover); } button:disabled { opacity: .6; cursor: default; }
+  :focus-visible { outline: 2px solid #000000; outline-offset: 2px; }
+  .card { max-width: 340px; }
+  #senha { font-size: 20px; letter-spacing: 6px; text-align: center; }
+  #erro { color: #8A2C0D; font-size: 13px; font-weight: 700; margin-top: 10px; min-height: 18px; }
+  .volta { display: block; text-align: center; margin-top: 18px; font-size: 13px; color: #4D5556; }
 </style></head><body>
+<img class="marca" src="/static/mubec-logo.svg" alt="MUBEC">
 <div class="card">
-  <h1>🔒 PCP MUBEC</h1>
+  <h1>PCP</h1>
   <p>Digite a senha para entrar.</p>
   <form id="f">
     <input id="senha" name="senha" type="password" inputmode="numeric" autocomplete="current-password" autofocus required>
     <button id="btn" type="submit">Entrar</button>
   </form>
   <div id="erro"></div>
-  <a href="/novo">← Voltar ao FlowLog</a>
+  <a class="volta" href="/novo">← Voltar ao FlowLog</a>
 </div>
 <script>
 const volta = new URLSearchParams(location.search).get('volta') || '';

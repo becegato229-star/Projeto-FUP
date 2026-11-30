@@ -23,9 +23,9 @@ _BASE_URL = "http://apimubec.megaerp.online:6718"
 _STATUSES = ["aberto", "aprovado", "faturado", "faturadoParcial"]
 
 PRODUTOS = [
-    {"label": "GE 1/4 X 3000",  "cor": "#e53e3e", "meta": 25000},
-    {"label": "GE 3/8 X 3000",  "cor": "#3182ce", "meta": 8000},
-    {"label": "GE 5/16 X 3000", "cor": "#38a169", "meta": 6000},
+    {"label": "GE 1/4 X 3000",  "cor": "#48D597", "meta": 25000},
+    {"label": "GE 3/8 X 3000",  "cor": "#000000", "meta": 8000},
+    {"label": "GE 5/16 X 3000", "cor": "#717C7D", "meta": 6000},
 ]
 _LABELS = [p["label"] for p in PRODUTOS]
 

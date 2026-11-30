@@ -295,17 +295,17 @@ async def estoque_view(request: Request):
     linhas_tab = ""
     for i, r in enumerate(rows):
         cod, desc, qty, grupo, defin, unid, cart = r
-        bg = "#f8fafc" if i % 2 == 0 else "#fff"
+        bg = "#F4F5F5" if i % 2 == 0 else "#fff"
         disp = (qty or 0) - (cart or 0)
-        cor_disp = "#dc2626" if disp < 0 else "#16a34a" if disp > 0 else "#64748b"
+        cor_disp = "#8A2C0D" if disp < 0 else "#1E7A52" if disp > 0 else "#4D5556"
         linhas_tab += f"""<tr style="background:{bg}">
-          <td style="font-family:monospace;font-size:12px;color:#64748b;white-space:nowrap">{cod or ""}</td>
+          <td style="font-family:monospace;font-size:12px;color:#4D5556;white-space:nowrap">{cod or ""}</td>
           <td>{desc or ""}</td>
-          <td style="color:#64748b;font-size:12px">{(defin or "")}</td>
+          <td style="color:#4D5556;font-size:12px">{(defin or "")}</td>
           <td style="text-align:right;font-weight:600">{fq(qty)}</td>
-          <td style="text-align:right;color:#d97706">{fq(cart)}</td>
+          <td style="text-align:right;color:#000000">{fq(cart)}</td>
           <td style="text-align:right;font-weight:700;color:{cor_disp}">{fq(disp)}</td>
-          <td style="text-align:center;color:#94a3b8;font-size:12px">{unid or ""}</td>
+          <td style="text-align:center;color:#5C6566;font-size:12px">{unid or ""}</td>
         </tr>"""
 
     total_itens = len(rows)
@@ -315,53 +315,86 @@ async def estoque_view(request: Request):
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Consulta de Estoque — MUBEC</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;700;900&display=swap">
+  <link rel="icon" href="__ROOT_PATH__/mubec-forma-cor.svg">
   <style>
     *{{box-sizing:border-box;margin:0;padding:0}}
-    body{{font-family:system-ui,sans-serif;background:#f1f5f9;color:#334155}}
-    .hdr{{background:#1e293b;color:#fff;padding:12px 24px;display:flex;align-items:center;gap:16px}}
+    body{{font-family:system-ui,sans-serif;background:#F4F5F5;color:#000000}}
+    .hdr{{background:#000000;color:#fff;padding:12px 24px;display:flex;align-items:center;gap:16px}}
     .hdr h1{{font-size:17px;font-weight:700;flex:1}}
-    .hdr span{{font-size:12px;color:#94a3b8}}
-    .tabs{{display:flex;gap:0;padding:0 24px;background:#fff;border-bottom:2px solid #e2e8f0}}
-    .tab{{padding:10px 20px;cursor:pointer;font-size:14px;font-weight:500;color:#64748b;border-bottom:2px solid transparent;margin-bottom:-2px}}
-    .tab.active{{color:#1d4ed8;border-bottom-color:#1d4ed8}}
+    .hdr span{{font-size:12px;color:#5C6566}}
+    .tabs{{display:flex;gap:0;padding:0 24px;background:#fff;border-bottom:2px solid #E3E6E6}}
+    .tab{{padding:10px 20px;cursor:pointer;font-size:14px;font-weight:500;color:#4D5556;border-bottom:2px solid transparent;margin-bottom:-2px}}
+    .tab.active{{color:#000000;border-bottom-color:#000000}}
     .pane{{display:none;padding:16px 24px}}
     .pane.active{{display:block}}
     table{{width:100%;border-collapse:collapse;font-size:13px}}
-    th{{background:#1e293b;color:#fff;padding:6px 10px;text-align:left;position:sticky;top:0}}
-    td{{padding:4px 10px;border-bottom:1px solid #f1f5f9}}
+    th{{background:#000000;color:#fff;padding:6px 10px;text-align:left;position:sticky;top:0}}
+    td{{padding:4px 10px;border-bottom:1px solid #F4F5F5}}
     .search-box{{background:#fff;border-radius:8px;padding:20px;max-width:600px;margin:0 auto}}
-    .search-box input{{width:100%;padding:10px 14px;font-size:16px;border:2px solid #e2e8f0;border-radius:6px}}
-    .search-box input:focus{{outline:none;border-color:#3b82f6}}
+    .search-box input{{width:100%;padding:10px 14px;font-size:16px;border:2px solid #E3E6E6;border-radius:6px}}
+    .search-box input:focus{{outline:none;border-color:#000000}}
     .result-card{{background:#fff;border-radius:8px;padding:20px;margin-top:16px;max-width:700px;margin-left:auto;margin-right:auto}}
     .badge{{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}}
-    .badge-a{{background:#fef3c7;color:#d97706}}
-    .badge-bc{{background:#f0fdf4;color:#15803d}}
+    .badge-a{{background:#FFE8D9;color:#8A2C0D}}
+    .badge-bc{{background:#E3F7EE;color:#1E7A52}}
     .aviso-curva-bc{{
       margin-top:14px;padding:16px;text-align:center;border-radius:8px;
-      background:#dc2626;color:#fff;font-size:22px;font-weight:800;
+      background:#8A2C0D;color:#fff;font-size:22px;font-weight:800;
       letter-spacing:.3px;text-transform:uppercase;
-      border:3px solid #7f1d1d;animation:piscaCurva 1.2s ease-in-out infinite;
+      border:3px solid #8A2C0D;animation:piscaCurva 1.2s ease-in-out infinite;
     }}
     @keyframes piscaCurva{{
       0%,100%{{opacity:1}}
       50%{{opacity:.7}}
     }}
     .comp-table{{width:100%;border-collapse:collapse;font-size:12px;margin-top:12px}}
-    .comp-table th{{background:#f1f5f9;color:#374151;padding:5px 8px}}
-    .comp-table td{{padding:4px 8px;border-bottom:1px solid #f1f5f9}}
+    .comp-table th{{background:#F4F5F5;color:#000000;padding:5px 8px}}
+    .comp-table td{{padding:4px 8px;border-bottom:1px solid #F4F5F5}}
     @media print{{.no-print{{display:none}}.pane{{display:block!important}}}}
+  </style>
+  <style>
+    /* Design Mubec — mesmos tokens do FlowLog */
+    :root {{ --preto:#000000; --verde:#48D597; --verde-hover:#3BC487; --cinza:#717C7D; --texto2:#4D5556;
+            --c1:#F4F5F5; --c2:#E3E6E6; --c3:#D9DCDC; --r-card:0 18px 0 18px; --r-btn:0 10px 0 10px; --r-badge:0 6px 0 6px; }}
+    body {{ font-family: "DM Sans", Arial, sans-serif !important; background: #FFFFFF !important; }}
+    .hdr {{ background: var(--preto) !important; padding: 16px 28px !important; gap: 18px !important; align-items: center; }}
+    .hdr .logo {{ height: 26px; width: auto; display: block; }}
+    .hdr h1 {{ font-size: 15px !important; font-weight: 700; color: #FFFFFF; padding-left: 18px; border-left: 1px solid var(--cinza); letter-spacing: .02em; }}
+    .hdr span {{ color: #A3ABAC !important; }}
+    .hdr #salvo.ok {{ color: var(--verde) !important; }}
+    .hdr #salvo.erro {{ color: #E9B9A3 !important; }}
+    .hdr input {{ border-radius: var(--r-badge) !important; border: 1px solid var(--cinza) !important; background: var(--preto) !important; color: #FFFFFF !important; padding: 7px 10px !important; }}
+    .hdr input::placeholder {{ color: #A3ABAC; }}
+    .hdr button {{ background: var(--verde) !important; color: var(--preto) !important; border: none !important; border-radius: var(--r-btn) !important; font-weight: 700 !important; padding: 8px 16px !important; }}
+    .hdr button:hover {{ background: var(--verde-hover) !important; }}
+    .tabela, .card, .search-box, .result-card {{ border: 1px solid var(--c3); border-radius: var(--r-card) !important; box-shadow: none !important; }}
+    th {{ background: var(--preto) !important; color: #FFFFFF !important; font-weight: 700; }}
+    input.campo, textarea, .search-box input {{ border-radius: var(--r-badge) !important; }}
+    .salvar {{ background: var(--verde) !important; color: var(--preto) !important; border-radius: var(--r-btn) !important; font-weight: 700 !important; }}
+    .salvar:disabled {{ background: var(--c2) !important; color: var(--texto2) !important; }}
+    .modal-overlay {{ background: rgba(0,0,0,.55) !important; }}
+    .modal {{ border-radius: var(--r-card) !important; box-shadow: none !important; }}
+    .tab.active {{ border-bottom-color: var(--verde) !important; color: var(--preto) !important; font-weight: 700; }}
+    .badge {{ border-radius: var(--r-badge) !important; }}
+    .badge-a {{ background: var(--verde) !important; color: var(--preto) !important; }}
+    .badge-bc {{ background: var(--c2) !important; color: var(--preto) !important; }}
+    .aviso-curva-bc {{ border-radius: var(--r-card) !important; }}
+    .aviso, .status .warn {{ border-radius: var(--r-badge) !important; }}
   </style>
 </head>
 <body>
   <div class="hdr no-print">
-    <h1>📦 Consulta de Estoque — MUBEC</h1>
+    <img class="logo" src="__ROOT_PATH__/mubec-horizontal-branco.svg" alt="MUBEC">
+    <h1>Consulta de Estoque</h1>
     <span>{total_itens} itens · {hoje_str}</span>
-    <button onclick="window.print()" style="background:#3b82f6;color:#fff;border:none;border-radius:4px;padding:5px 14px;cursor:pointer;font-size:12px">🖨️ Imprimir</button>
+    <button onclick="window.print()" style="background:#000000;color:#fff;border:none;border-radius:4px;padding:5px 14px;cursor:pointer;font-size:12px">Imprimir</button>
   </div>
 
   <div class="tabs no-print">
-    <div class="tab active" onclick="showTab('tabela')">📋 Estoque Geral</div>
-    <div class="tab" onclick="showTab('consulta')">🔍 Consulta por Item</div>
+    <div class="tab active" onclick="showTab('tabela')">Estoque Geral</div>
+    <div class="tab" onclick="showTab('consulta')">Consulta por Item</div>
   </div>
 
   <div id="tabela" class="pane active">
@@ -383,11 +416,11 @@ async def estoque_view(request: Request):
 
   <div id="consulta" class="pane">
     <div class="search-box">
-      <label style="font-size:13px;color:#64748b;display:block;margin-bottom:6px">Código do item</label>
+      <label style="font-size:13px;color:#4D5556;display:block;margin-bottom:6px">Código do item</label>
       <input id="cod-input" type="number" placeholder="Ex: 1657" autofocus
         onkeydown="if(event.key==='Enter') buscar()" />
       <button onclick="buscar()" class="no-print"
-        style="margin-top:10px;background:#1e293b;color:#fff;border:none;border-radius:6px;padding:8px 20px;cursor:pointer;font-size:14px;width:100%">
+        style="margin-top:10px;background:#000000;color:#fff;border:none;border-radius:6px;padding:8px 20px;cursor:pointer;font-size:14px;width:100%">
         Buscar
       </button>
     </div>
@@ -412,10 +445,10 @@ async def estoque_view(request: Request):
       const cod = document.getElementById('cod-input').value.trim();
       if (!cod) return;
       const el = document.getElementById('resultado');
-      el.innerHTML = '<p style="text-align:center;color:#94a3b8;margin-top:20px">Buscando...</p>';
+      el.innerHTML = '<p style="text-align:center;color:#5C6566;margin-top:20px">Buscando...</p>';
       try {{
         const r = await fetch(BASE + '/api/estoque/consulta/' + cod);
-        if (r.status === 404) {{ el.innerHTML = '<div class="result-card" style="color:#dc2626">Item não encontrado.</div>'; return; }}
+        if (r.status === 404) {{ el.innerHTML = '<div class="result-card" style="color:#8A2C0D">Item não encontrado.</div>'; return; }}
         const d = await r.json();
 
         const curva_badge = d.curva
@@ -425,27 +458,27 @@ async def estoque_view(request: Request):
         // Item de produção (não revenda) que não é Curva A — aviso bem
         // destacado: não tem giro garantido, prazo é à produzir.
         const aviso_nao_a = (d.curva !== 'Curva A' && d.tipo !== 'Revenda')
-          ? `<div class="aviso-curva-bc">⚠️ CURVA B/C, PRAZO À PRODUZIR</div>`
+          ? `<div class="aviso-curva-bc">⚠CURVA B/C, PRAZO À PRODUZIR</div>`
           : '';
 
-        const cor_disp = d.disponivel < 0 ? '#dc2626' : d.disponivel > 0 ? '#16a34a' : '#64748b';
+        const cor_disp = d.disponivel < 0 ? '#8A2C0D' : d.disponivel > 0 ? '#1E7A52' : '#4D5556';
 
         let comp_html = '';
         if (d.componentes && d.componentes.length > 0) {{
           const linhas = d.componentes.map(c => {{
             const disp_c = c.estoque - c.carteira;
-            const cor_c = disp_c < 0 ? '#dc2626' : '#16a34a';
+            const cor_c = disp_c < 0 ? '#8A2C0D' : '#1E7A52';
             return `<tr>
-              <td style="font-family:monospace;color:#64748b">${{c.codigo}}</td>
+              <td style="font-family:monospace;color:#4D5556">${{c.codigo}}</td>
               <td>${{c.descricao || '—'}}</td>
               <td style="text-align:right">${{fq(c.qtd_por_kit)}}</td>
               <td style="text-align:right;font-weight:600">${{fq(c.estoque)}}</td>
-              <td style="text-align:right;color:#d97706">${{fq(c.carteira)}}</td>
+              <td style="text-align:right;color:#000000">${{fq(c.carteira)}}</td>
               <td style="text-align:right;font-weight:700;color:${{cor_c}}">${{fq(disp_c)}}</td>
             </tr>`;
           }}).join('');
           comp_html = `
-            <h4 style="margin-top:20px;margin-bottom:8px;color:#374151;font-size:13px">
+            <h4 style="margin-top:20px;margin-bottom:8px;color:#000000;font-size:13px">
               Componentes do Kit
             </h4>
             <table class="comp-table">
@@ -463,34 +496,34 @@ async def estoque_view(request: Request):
         el.innerHTML = `<div class="result-card">
           <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:8px">
             <div>
-              <div style="font-size:12px;color:#94a3b8;font-family:monospace">#${{d.codigo}}</div>
-              <div style="font-size:18px;font-weight:700;color:#1e293b;margin:4px 0">${{d.descricao}}</div>
-              <div style="font-size:12px;color:#64748b">${{d.tipo || ''}} ${{d.acabamento ? '· ' + d.acabamento : ''}} ${{d.definicao ? '· ' + d.definicao : ''}}</div>
+              <div style="font-size:12px;color:#5C6566;font-family:monospace">#${{d.codigo}}</div>
+              <div style="font-size:18px;font-weight:700;color:#000000;margin:4px 0">${{d.descricao}}</div>
+              <div style="font-size:12px;color:#4D5556">${{d.tipo || ''}} ${{d.acabamento ? '· ' + d.acabamento : ''}} ${{d.definicao ? '· ' + d.definicao : ''}}</div>
             </div>
             <div>${{curva_badge}}</div>
           </div>
           ${{aviso_nao_a}}
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px">
-            <div style="background:#f8fafc;border-radius:6px;padding:12px;text-align:center">
-              <div style="font-size:11px;color:#64748b;margin-bottom:4px">ESTOQUE</div>
+            <div style="background:#F4F5F5;border-radius:6px;padding:12px;text-align:center">
+              <div style="font-size:11px;color:#4D5556;margin-bottom:4px">ESTOQUE</div>
               <div style="font-size:22px;font-weight:700">${{fq(d.estoque)}}</div>
-              <div style="font-size:11px;color:#94a3b8">${{d.unidade || 'PC'}}</div>
+              <div style="font-size:11px;color:#5C6566">${{d.unidade || 'PC'}}</div>
             </div>
-            <div style="background:#fff7ed;border-radius:6px;padding:12px;text-align:center">
-              <div style="font-size:11px;color:#d97706;margin-bottom:4px">EM CARTEIRA</div>
-              <div style="font-size:22px;font-weight:700;color:#d97706">${{fq(d.carteira)}}</div>
-              <div style="font-size:11px;color:#94a3b8">${{d.unidade || 'PC'}}</div>
+            <div style="background:#F4F5F5;border-radius:0 10px 0 10px;padding:12px;text-align:center">
+              <div style="font-size:11px;color:#4D5556;margin-bottom:4px">EM CARTEIRA</div>
+              <div style="font-size:22px;font-weight:700;color:#000000">${{fq(d.carteira)}}</div>
+              <div style="font-size:11px;color:#5C6566">${{d.unidade || 'PC'}}</div>
             </div>
-            <div style="background:${{d.disponivel < 0 ? '#fef2f2' : '#f0fdf4'}};border-radius:6px;padding:12px;text-align:center">
+            <div style="background:${{d.disponivel < 0 ? '#FFE8D9' : '#E3F7EE'}};border-radius:6px;padding:12px;text-align:center">
               <div style="font-size:11px;color:${{cor_disp}};margin-bottom:4px">DISPONÍVEL</div>
               <div style="font-size:22px;font-weight:700;color:${{cor_disp}}">${{fq(d.disponivel)}}</div>
-              <div style="font-size:11px;color:#94a3b8">${{d.unidade || 'PC'}}</div>
+              <div style="font-size:11px;color:#5C6566">${{d.unidade || 'PC'}}</div>
             </div>
           </div>
           ${{comp_html}}
         </div>`;
       }} catch(e) {{
-        el.innerHTML = '<div class="result-card" style="color:#dc2626">Erro: ' + e.message + '</div>';
+        el.innerHTML = '<div class="result-card" style="color:#8A2C0D">Erro: ' + e.message + '</div>';
       }}
     }}
   </script>
@@ -1870,41 +1903,74 @@ async def followup_pagina(request: Request):
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Follow up de Pedidos — MUBEC</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;700;900&display=swap">
+  <link rel="icon" href="__ROOT_PATH__/mubec-forma-cor.svg">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: system-ui, Arial, sans-serif; background: #f1f5f9; color: #334155; }
-    .hdr { background: #1e293b; color: #fff; padding: 12px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    body { font-family: system-ui, Arial, sans-serif; background: #F4F5F5; color: #000000; }
+    .hdr { background: #000000; color: #fff; padding: 12px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
     .hdr h1 { font-size: 17px; flex: 1; }
-    .hdr span { font-size: 12px; color: #94a3b8; }
-    .hdr #salvo.ok { color: #86efac; }
-    .hdr #salvo.erro { color: #fca5a5; font-weight: 700; }
+    .hdr span { font-size: 12px; color: #5C6566; }
+    .hdr #salvo.ok { color: #48D597; }
+    .hdr #salvo.erro { color: #E9B9A3; font-weight: 700; }
     .hdr input { padding: 5px 10px; border-radius: 5px; border: none; width: 220px; font-size: 13px; }
-    .hdr button { background: #3b82f6; color: #fff; border: none; border-radius: 5px; padding: 5px 14px; cursor: pointer; font-size: 13px; }
+    .hdr button { background: #000000; color: #fff; border: none; border-radius: 5px; padding: 5px 14px; cursor: pointer; font-size: 13px; }
     .wrap { padding: 16px 24px; }
     .tabela { overflow-x: auto; background: #fff; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th { background: #1e293b; color: #fff; padding: 8px 10px; text-align: left; position: sticky; top: 0; white-space: nowrap; }
-    td { padding: 6px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
-    tr.concluido td { background: #dcfce7; }
+    th { background: #000000; color: #fff; padding: 8px 10px; text-align: left; position: sticky; top: 0; white-space: nowrap; }
+    td { padding: 6px 10px; border-bottom: 1px solid #F4F5F5; vertical-align: middle; }
+    tr.concluido td { background: #E3F7EE; }
     .mono { font-family: monospace; }
     .nowrap { white-space: nowrap; }
-    .atrasado { color: #dc2626; font-weight: 700; }
-    input.campo { padding: 4px 6px; border: 1px solid #d1d5db; border-radius: 4px; font: inherit; font-size: 13px; width: 100%; background: #fff; }
-    input.campo:disabled { background: transparent; border-color: transparent; color: #166534; }
+    .atrasado { color: #8A2C0D; font-weight: 700; }
+    input.campo { padding: 4px 6px; border: 1px solid #D9DCDC; border-radius: 4px; font: inherit; font-size: 13px; width: 100%; background: #fff; }
+    input.campo:disabled { background: transparent; border-color: transparent; color: #1E7A52; }
     input.dm { width: 80px; text-align: center; }
-    input.dm.invalido { border-color: #dc2626; background: #fef2f2; }
+    input.dm.invalido { border-color: #8A2C0D; background: #FFE8D9; }
     input.motivo { min-width: 260px; }
-    .ok-badge { color: #15803d; font-weight: 700; white-space: nowrap; }
-    #vazio { text-align: center; color: #64748b; padding: 40px; display: none; }
+    .ok-badge { color: #1E7A52; font-weight: 700; white-space: nowrap; }
+    #vazio { text-align: center; color: #4D5556; padding: 40px; display: none; }
+  </style>
+  <style>
+    /* Design Mubec — mesmos tokens do FlowLog */
+    :root { --preto:#000000; --verde:#48D597; --verde-hover:#3BC487; --cinza:#717C7D; --texto2:#4D5556;
+            --c1:#F4F5F5; --c2:#E3E6E6; --c3:#D9DCDC; --r-card:0 18px 0 18px; --r-btn:0 10px 0 10px; --r-badge:0 6px 0 6px; }
+    body { font-family: "DM Sans", Arial, sans-serif !important; background: #FFFFFF !important; }
+    .hdr { background: var(--preto) !important; padding: 16px 28px !important; gap: 18px !important; align-items: center; }
+    .hdr .logo { height: 26px; width: auto; display: block; }
+    .hdr h1 { font-size: 15px !important; font-weight: 700; color: #FFFFFF; padding-left: 18px; border-left: 1px solid var(--cinza); letter-spacing: .02em; }
+    .hdr span { color: #A3ABAC !important; }
+    .hdr #salvo.ok { color: var(--verde) !important; }
+    .hdr #salvo.erro { color: #E9B9A3 !important; }
+    .hdr input { border-radius: var(--r-badge) !important; border: 1px solid var(--cinza) !important; background: var(--preto) !important; color: #FFFFFF !important; padding: 7px 10px !important; }
+    .hdr input::placeholder { color: #A3ABAC; }
+    .hdr button { background: var(--verde) !important; color: var(--preto) !important; border: none !important; border-radius: var(--r-btn) !important; font-weight: 700 !important; padding: 8px 16px !important; }
+    .hdr button:hover { background: var(--verde-hover) !important; }
+    .tabela, .card, .search-box, .result-card { border: 1px solid var(--c3); border-radius: var(--r-card) !important; box-shadow: none !important; }
+    th { background: var(--preto) !important; color: #FFFFFF !important; font-weight: 700; }
+    input.campo, textarea, .search-box input { border-radius: var(--r-badge) !important; }
+    .salvar { background: var(--verde) !important; color: var(--preto) !important; border-radius: var(--r-btn) !important; font-weight: 700 !important; }
+    .salvar:disabled { background: var(--c2) !important; color: var(--texto2) !important; }
+    .modal-overlay { background: rgba(0,0,0,.55) !important; }
+    .modal { border-radius: var(--r-card) !important; box-shadow: none !important; }
+    .tab.active { border-bottom-color: var(--verde) !important; color: var(--preto) !important; font-weight: 700; }
+    .badge { border-radius: var(--r-badge) !important; }
+    .badge-a { background: var(--verde) !important; color: var(--preto) !important; }
+    .badge-bc { background: var(--c2) !important; color: var(--preto) !important; }
+    .aviso-curva-bc { border-radius: var(--r-card) !important; }
+    .aviso, .status .warn { border-radius: var(--r-badge) !important; }
   </style>
 </head>
 <body>
   <div class="hdr">
-    <h1>📌 Follow up de Pedidos</h1>
+    <img class="logo" src="__ROOT_PATH__/mubec-horizontal-branco.svg" alt="MUBEC">
+    <h1>Follow up de Pedidos</h1>
     <span id="salvo"></span>
     <span id="contagem"></span>
     <input id="busca" placeholder="Buscar..." oninput="render()">
-    <button onclick="carregar()">🔄 Atualizar</button>
+    <button onclick="carregar()">Atualizar</button>
   </div>
   <div class="wrap">
     <div class="tabela">
@@ -1945,7 +2011,7 @@ async function carregar(auto = false) {
     render();
   } catch (e) {
     if (!auto) document.getElementById('corpo').innerHTML =
-      '<tr><td colspan="7" style="color:#dc2626">Erro ao carregar: ' + esc(e.message) + '</td></tr>';
+      '<tr><td colspan="7" style="color:#8A2C0D">Erro ao carregar: ' + esc(e.message) + '</td></tr>';
   }
 }
 
@@ -2045,38 +2111,71 @@ async def solicitacoes_pagina(request: Request):
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Solicitações — MUBEC</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;700;900&display=swap">
+  <link rel="icon" href="__ROOT_PATH__/mubec-forma-cor.svg">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: system-ui, Arial, sans-serif; background: #f1f5f9; color: #334155; }
-    .hdr { background: #1e293b; color: #fff; padding: 12px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    body { font-family: system-ui, Arial, sans-serif; background: #F4F5F5; color: #000000; }
+    .hdr { background: #000000; color: #fff; padding: 12px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
     .hdr h1 { font-size: 17px; flex: 1; }
-    .hdr span { font-size: 12px; color: #94a3b8; }
+    .hdr span { font-size: 12px; color: #5C6566; }
     .hdr input { padding: 5px 10px; border-radius: 5px; border: none; width: 220px; font-size: 13px; }
-    .hdr button { background: #3b82f6; color: #fff; border: none; border-radius: 5px; padding: 5px 14px; cursor: pointer; font-size: 13px; }
+    .hdr button { background: #000000; color: #fff; border: none; border-radius: 5px; padding: 5px 14px; cursor: pointer; font-size: 13px; }
     .wrap { padding: 16px 24px; }
-    .aviso { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; font-size: 13px; display: none; }
+    .aviso { background: #FFE8D9; border: 1px solid #E9B9A3; color: #8A2C0D; padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; font-size: 13px; display: none; }
     .tabela { overflow-x: auto; background: #fff; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th { background: #1e293b; color: #fff; padding: 8px 10px; text-align: left; position: sticky; top: 0; white-space: nowrap; }
-    td { padding: 8px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
-    tr.pendente td { background: #fffbeb; }
+    th { background: #000000; color: #fff; padding: 8px 10px; text-align: left; position: sticky; top: 0; white-space: nowrap; }
+    td { padding: 8px 10px; border-bottom: 1px solid #F4F5F5; vertical-align: top; }
+    tr.pendente td:first-child { box-shadow: inset 4px 0 0 #8A2C0D; }  /* faixa: sem resposta */
     .desc { white-space: pre-wrap; max-width: 340px; }
     .nowrap { white-space: nowrap; }
     .mono { font-family: monospace; }
     .resp { display: flex; gap: 6px; align-items: flex-start; min-width: 300px; }
-    textarea { flex: 1; padding: 5px 7px; border: 1px solid #d1d5db; border-radius: 4px; font: inherit; font-size: 13px; resize: vertical; }
-    .salvar { border: none; border-radius: 5px; padding: 5px 12px; font-weight: 600; cursor: pointer; background: #16a34a; color: #fff; }
-    .salvar:disabled { background: #e5e7eb; color: #9ca3af; cursor: default; }
-    #vazio { text-align: center; color: #64748b; padding: 40px; display: none; }
+    textarea { flex: 1; padding: 5px 7px; border: 1px solid #D9DCDC; border-radius: 4px; font: inherit; font-size: 13px; resize: vertical; }
+    .salvar { border: none; border-radius: 5px; padding: 5px 12px; font-weight: 600; cursor: pointer; background: #1E7A52; color: #fff; }
+    .salvar:disabled { background: #E3E6E6; color: #5C6566; cursor: default; }
+    #vazio { text-align: center; color: #4D5556; padding: 40px; display: none; }
+  </style>
+  <style>
+    /* Design Mubec — mesmos tokens do FlowLog */
+    :root { --preto:#000000; --verde:#48D597; --verde-hover:#3BC487; --cinza:#717C7D; --texto2:#4D5556;
+            --c1:#F4F5F5; --c2:#E3E6E6; --c3:#D9DCDC; --r-card:0 18px 0 18px; --r-btn:0 10px 0 10px; --r-badge:0 6px 0 6px; }
+    body { font-family: "DM Sans", Arial, sans-serif !important; background: #FFFFFF !important; }
+    .hdr { background: var(--preto) !important; padding: 16px 28px !important; gap: 18px !important; align-items: center; }
+    .hdr .logo { height: 26px; width: auto; display: block; }
+    .hdr h1 { font-size: 15px !important; font-weight: 700; color: #FFFFFF; padding-left: 18px; border-left: 1px solid var(--cinza); letter-spacing: .02em; }
+    .hdr span { color: #A3ABAC !important; }
+    .hdr #salvo.ok { color: var(--verde) !important; }
+    .hdr #salvo.erro { color: #E9B9A3 !important; }
+    .hdr input { border-radius: var(--r-badge) !important; border: 1px solid var(--cinza) !important; background: var(--preto) !important; color: #FFFFFF !important; padding: 7px 10px !important; }
+    .hdr input::placeholder { color: #A3ABAC; }
+    .hdr button { background: var(--verde) !important; color: var(--preto) !important; border: none !important; border-radius: var(--r-btn) !important; font-weight: 700 !important; padding: 8px 16px !important; }
+    .hdr button:hover { background: var(--verde-hover) !important; }
+    .tabela, .card, .search-box, .result-card { border: 1px solid var(--c3); border-radius: var(--r-card) !important; box-shadow: none !important; }
+    th { background: var(--preto) !important; color: #FFFFFF !important; font-weight: 700; }
+    input.campo, textarea, .search-box input { border-radius: var(--r-badge) !important; }
+    .salvar { background: var(--verde) !important; color: var(--preto) !important; border-radius: var(--r-btn) !important; font-weight: 700 !important; }
+    .salvar:disabled { background: var(--c2) !important; color: var(--texto2) !important; }
+    .modal-overlay { background: rgba(0,0,0,.55) !important; }
+    .modal { border-radius: var(--r-card) !important; box-shadow: none !important; }
+    .tab.active { border-bottom-color: var(--verde) !important; color: var(--preto) !important; font-weight: 700; }
+    .badge { border-radius: var(--r-badge) !important; }
+    .badge-a { background: var(--verde) !important; color: var(--preto) !important; }
+    .badge-bc { background: var(--c2) !important; color: var(--preto) !important; }
+    .aviso-curva-bc { border-radius: var(--r-card) !important; }
+    .aviso, .status .warn { border-radius: var(--r-badge) !important; }
   </style>
 </head>
 <body>
   <div class="hdr">
-    <h1>💬 Solicitações</h1>
+    <img class="logo" src="__ROOT_PATH__/mubec-horizontal-branco.svg" alt="MUBEC">
+    <h1>Solicitações</h1>
     <span id="contagem"></span>
     <input id="busca" placeholder="Buscar..." oninput="render()">
-    <button id="btn-notif" onclick="ativarNotif()" style="display:none;background:#f59e0b">🔔 Ativar notificações</button>
-    <button onclick="carregar()">🔄 Atualizar</button>
+    <button id="btn-notif" onclick="ativarNotif()" style="display:none;background:#8A2C0D">Ativar notificações</button>
+    <button onclick="carregar()">Atualizar</button>
   </div>
   <div class="wrap">
     <div class="aviso" id="aviso"></div>
@@ -2136,7 +2235,7 @@ window.addEventListener('focus', () => { document.title = TITULO; });
 // ── Dados ────────────────────────────────────────────────────────────────
 async function carregar(auto = false) {
   if (!auto && !ITENS.length) {
-    document.getElementById('corpo').innerHTML = '<tr><td colspan="7" style="text-align:center;color:#94a3b8">Carregando...</td></tr>';
+    document.getElementById('corpo').innerHTML = '<tr><td colspan="7" style="text-align:center;color:#5C6566">Carregando...</td></tr>';
   }
   try {
     const r = await fetch(BASE + '/api/solicitacoes');
@@ -2161,7 +2260,7 @@ async function carregar(auto = false) {
     if (mudou || !auto) render();
   } catch (e) {
     if (!auto) {
-      document.getElementById('corpo').innerHTML = '<tr><td colspan="7" style="color:#dc2626">Erro ao carregar: ' + esc(e.message) + '</td></tr>';
+      document.getElementById('corpo').innerHTML = '<tr><td colspan="7" style="color:#8A2C0D">Erro ao carregar: ' + esc(e.message) + '</td></tr>';
     }
   }
 }
@@ -2775,22 +2874,25 @@ async def relatorio_vendas(request: Request):
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Vendas Semanais — GE X 3000</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;700;900&display=swap">
+  <link rel="icon" href="__ROOT_PATH__/mubec-forma-cor.svg">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: Arial, sans-serif; background: #f8fafc; color: #1e293b; padding: 24px; }
+    body { font-family: Arial, sans-serif; background: #F4F5F5; color: #000000; padding: 24px; }
     h1 { font-size: 20px; margin-bottom: 4px; }
-    .sub { color: #64748b; font-size: 13px; margin-bottom: 24px; }
+    .sub { color: #4D5556; font-size: 13px; margin-bottom: 24px; }
     .card { background: #fff; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.08); padding: 24px; }
     .legenda { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 16px; font-size: 13px; }
     .legenda-item { display: flex; align-items: center; gap: 6px; }
     .legenda-cor { width: 14px; height: 14px; border-radius: 2px; }
     .legenda-meta { border-top: 2px dashed; width: 24px; }
-    .dica { color: #94a3b8; font-size: 12px; margin-top: 10px; }
-    .status { font-size: 12.5px; color: #64748b; margin: -16px 0 18px; }
-    .status .warn { color: #b45309; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 4px; padding: 1px 6px; margin-left: 6px; }
-    #loading { color: #64748b; font-size: 14px; text-align: center; padding: 60px 0; }
-    #erro { color: #ef4444; font-size: 14px; text-align: center; padding: 60px 0; display: none; }
+    .dica { color: #5C6566; font-size: 12px; margin-top: 10px; }
+    .status { font-size: 12.5px; color: #4D5556; margin: -16px 0 18px; }
+    .status .warn { color: #8A2C0D; background: #FFE8D9; border: 1px solid #E9B9A3; border-radius: 4px; padding: 1px 6px; margin-left: 6px; }
+    #loading { color: #4D5556; font-size: 14px; text-align: center; padding: 60px 0; }
+    #erro { color: #8A2C0D; font-size: 14px; text-align: center; padding: 60px 0; display: none; }
 
     .modal-overlay {
       display: none; position: fixed; inset: 0; background: rgba(15,23,42,.5);
@@ -2803,15 +2905,55 @@ async def relatorio_vendas(request: Request):
     }
     .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
     .modal-head h2 { font-size: 16px; margin: 0; }
-    .modal-head button { background: none; border: none; font-size: 18px; cursor: pointer; color: #64748b; }
-    .modal-sub { color: #64748b; font-size: 12.5px; margin-bottom: 12px; }
+    .modal-head button { background: none; border: none; font-size: 18px; cursor: pointer; color: #4D5556; }
+    .modal-sub { color: #4D5556; font-size: 12.5px; margin-bottom: 12px; }
     .modal table { width: 100%; font-size: 13px; border-collapse: collapse; }
-    .modal th { text-align: left; color: #64748b; border-bottom: 1px solid #e2e8f0; padding: 4px 6px; }
-    .modal td { padding: 4px 6px; border-bottom: 1px solid #f1f5f9; }
+    .modal th { text-align: left; color: #4D5556; border-bottom: 1px solid #E3E6E6; padding: 4px 6px; }
+    .modal td { padding: 4px 6px; border-bottom: 1px solid #F4F5F5; }
+  </style>
+  <style>
+    /* Design Mubec — mesmos tokens do FlowLog */
+    :root { --preto:#000000; --verde:#48D597; --verde-hover:#3BC487; --cinza:#717C7D; --texto2:#4D5556;
+            --c1:#F4F5F5; --c2:#E3E6E6; --c3:#D9DCDC; --r-card:0 18px 0 18px; --r-btn:0 10px 0 10px; --r-badge:0 6px 0 6px; }
+    body { font-family: "DM Sans", Arial, sans-serif !important; background: #FFFFFF !important; }
+    .hdr { background: var(--preto) !important; padding: 16px 28px !important; gap: 18px !important; align-items: center; }
+    .hdr .logo { height: 26px; width: auto; display: block; }
+    .hdr h1 { font-size: 15px !important; font-weight: 700; color: #FFFFFF; padding-left: 18px; border-left: 1px solid var(--cinza); letter-spacing: .02em; }
+    .hdr span { color: #A3ABAC !important; }
+    .hdr #salvo.ok { color: var(--verde) !important; }
+    .hdr #salvo.erro { color: #E9B9A3 !important; }
+    .hdr input { border-radius: var(--r-badge) !important; border: 1px solid var(--cinza) !important; background: var(--preto) !important; color: #FFFFFF !important; padding: 7px 10px !important; }
+    .hdr input::placeholder { color: #A3ABAC; }
+    .hdr button { background: var(--verde) !important; color: var(--preto) !important; border: none !important; border-radius: var(--r-btn) !important; font-weight: 700 !important; padding: 8px 16px !important; }
+    .hdr button:hover { background: var(--verde-hover) !important; }
+    .tabela, .card, .search-box, .result-card { border: 1px solid var(--c3); border-radius: var(--r-card) !important; box-shadow: none !important; }
+    th { background: var(--preto) !important; color: #FFFFFF !important; font-weight: 700; }
+    input.campo, textarea, .search-box input { border-radius: var(--r-badge) !important; }
+    .salvar { background: var(--verde) !important; color: var(--preto) !important; border-radius: var(--r-btn) !important; font-weight: 700 !important; }
+    .salvar:disabled { background: var(--c2) !important; color: var(--texto2) !important; }
+    .modal-overlay { background: rgba(0,0,0,.55) !important; }
+    .modal { border-radius: var(--r-card) !important; box-shadow: none !important; }
+    .tab.active { border-bottom-color: var(--verde) !important; color: var(--preto) !important; font-weight: 700; }
+    .badge { border-radius: var(--r-badge) !important; }
+    .badge-a { background: var(--verde) !important; color: var(--preto) !important; }
+    .badge-bc { background: var(--c2) !important; color: var(--preto) !important; }
+    .aviso-curva-bc { border-radius: var(--r-card) !important; }
+    .aviso, .status .warn { border-radius: var(--r-badge) !important; }
+  </style>
+  <style>
+    body { padding: 0 !important; }
+    .hdr { display: flex; color: #FFFFFF; }
+    .wrap { padding: 24px 28px; }
+    .sub { margin-bottom: 20px !important; }
+    .status { margin: -12px 0 18px !important; }
   </style>
 </head>
 <body>
-  <h1>📊 Vendas Semanais por Produto</h1>
+  <div class="hdr">
+    <img class="logo" src="__ROOT_PATH__/mubec-horizontal-branco.svg" alt="MUBEC">
+    <h1>Vendas Semanais por Produto</h1>
+  </div>
+  <div class="wrap">
   <p class="sub">Itens GE × 3000 — MegaERP (aberto + aprovado + faturado)</p>
   <p class="status" id="status"></p>
 
@@ -2822,7 +2964,8 @@ async def relatorio_vendas(request: Request):
       <canvas id="grafico"></canvas>
     </div>
     <div class="legenda" id="legenda" style="display:none"></div>
-    <p class="dica" id="dica" style="display:none">💡 Clique numa barra para ver os pedidos que compõem aquela quantidade.</p>
+    <p class="dica" id="dica" style="display:none">Clique numa barra para ver os pedidos que compõem aquela quantidade.</p>
+  </div>
   </div>
 
   <div class="modal-overlay" id="modal-overlay">
@@ -2841,6 +2984,8 @@ async def relatorio_vendas(request: Request):
 
 <script>
 const BASE = '__ROOT_PATH__';  // '' na raiz, '/pcp' dentro do FlowLog
+Chart.defaults.font.family = '"DM Sans", Arial, sans-serif';
+Chart.defaults.color = '#4D5556';
 let DETALHE = {};
 
 function fecharModal() {
@@ -2866,7 +3011,7 @@ function abrirModal(semanaKey, semanaLabel, produtoLabel) {
       <td>${(p.quantidade || 0).toLocaleString('pt-BR')}</td>
       <td>${(p.data_entrega || '').split('-').reverse().join('/')}</td>
       <td>${STATUS_LABEL[p.status] || p.status || '—'}</td>
-    </tr>`).join('') || '<tr><td colspan="5" style="color:#94a3b8">Sem pedidos.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="5" style="color:#5C6566">Sem pedidos.</td></tr>';
   document.getElementById('modal-overlay').classList.add('aberto');
 }
 
@@ -2883,8 +3028,8 @@ function mostrarStatus(r) {
   if (!r.atualizado_em) { el.textContent = ''; return; }
   let t = `Atualizado em ${fmtDH(r.atualizado_em)} · próxima consulta ${fmtDH(r.proxima_consulta)}`;
   let html = t;
-  if (r.atualizando) html += ' · 🔄 atualizando...';
-  if (r.ultimo_erro) html += `<span class="warn">⚠️ A última tentativa de atualizar (${fmtHora(r.erro_em)}) falhou — exibindo a consulta anterior; nova tentativa em instantes.</span>`;
+  if (r.atualizando) html += ' · atualizando...';
+  if (r.ultimo_erro) html += `<span class="warn">⚠A última tentativa de atualizar (${fmtHora(r.erro_em)}) falhou — exibindo a consulta anterior; nova tentativa em instantes.</span>`;
   el.innerHTML = html;
 }
 
