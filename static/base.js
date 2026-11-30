@@ -409,7 +409,11 @@
     { id: 'cobranca', nome: 'Cobrança', icone: '<rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="3"></circle>' },
     { id: 'terceirizacao', nome: 'Terceirização', icone: '<path d="M2 21V10l6 4v-4l6 4V6h8v15z"></path>' },
     // PCP: app próprio montado em /pcp/ (sai do FlowLog, não é uma tela daqui)
-    { id: 'pcp', nome: 'PCP', href: '/pcp/', icone: '<path d="M12 2 2 7l10 5 10-5z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path>' }
+    { id: 'pcp', nome: 'PCP', href: '/pcp/', icone: '<path d="M12 2 2 7l10 5 10-5z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path>' },
+    // atalhos para páginas avulsas do PCP (pedem a mesma senha do PCP)
+    { id: 'pcp-grafico', nome: 'Gráfico 3m', href: '/pcp/relatorio/vendas', sub: true, icone: '<path d="M4 20V10M10 20V4M16 20v-7M2 20h20"></path>' },
+    { id: 'pcp-solicitacoes', nome: 'Solicitações', href: '/pcp/solicitacoes', sub: true, icone: '<path d="M4 5h16v11H8l-4 4z"></path>' },
+    { id: 'pcp-estoque', nome: 'Consulta de Estoque', href: '/pcp/estoque-view', sub: true, icone: '<circle cx="11" cy="11" r="6"></circle><path d="m20 20-4.5-4.5"></path>' }
   ];
   const MENU2 = [
     { id: 'dashboard', nome: 'Dashboard', icone: '<path d="M4 20V10M10 20V4M16 20v-7M2 20h20"></path>' },
@@ -420,8 +424,8 @@
   function htmlItem(m, atual) {
     const pronta = !!m.href || !!FL.telas[m.id];
     const qtd = FL.contagens[m.id];
-    return `<a class="fl-item" href="${m.href || '#' + m.id}" ${m.id === atual ? 'aria-current="page"' : ''}>
-      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${m.icone}</svg>
+    return `<a class="fl-item${m.sub ? ' sub' : ''}" href="${m.href || '#' + m.id}" ${m.id === atual ? 'aria-current="page"' : ''}>
+      <svg aria-hidden="true" width="${m.sub ? 16 : 20}" height="${m.sub ? 16 : 20}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${m.icone}</svg>
       <span class="nome">${esc(m.nome)}</span>${qtd ? `<span class="qtd">${esc(qtd)}</span>` : ''}${pronta ? '' : '<span class="velho" title="Ainda na tela antiga">1.0</span>'}</a>`;
   }
   function desenharMenu(atual) {
