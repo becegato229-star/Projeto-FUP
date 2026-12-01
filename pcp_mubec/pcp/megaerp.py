@@ -18,7 +18,10 @@ from datetime import datetime, timezone, timedelta
 
 import requests
 
-_BASE_URL = "http://apimubec.megaerp.online:6718"
+# API REST nova do MegaERP (antes: http://apimubec.megaerp.online:6718).
+# Toda requisição leva o cabeçalho "tenantid" da MUBEC.
+_BASE_URL = os.environ.get("MEGAERP_URL", "https://rest.megaerp.online").rstrip("/")
+_TENANT_ID = os.environ.get("MEGAERP_TENANT", "2cd019d0-0386-11ed-9028-19d88715bfbb")
 
 _STATUSES = ["aberto", "aprovado", "faturado", "faturadoParcial"]
 
@@ -46,8 +49,12 @@ def _autenticar() -> str:
     r = requests.post(
         f"{_BASE_URL}/api/Auth/SignIn",
         json={"userName": user, "password": senha},
+        headers={"tenantid": _TENANT_ID},
         timeout=20,
     )
+    if r.status_code == 401:
+        raise RuntimeError("MegaERP recusou o login (usuário ou senha inválidos) — confira "
+                           "MEGAERP_USER e MEGAERP_PASS.")
     r.raise_for_status()
     token = r.json().get("accessToken")
     if not token:
@@ -57,7 +64,7 @@ def _autenticar() -> str:
 
 def _buscar_pedidos(token: str, status: str, ini: int, fin: int) -> list:
     url = f"{_BASE_URL}/api/pedidovenda/PedidoVenda/status/{status}/{ini}/{fin}"
-    r = requests.get(url, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+    r = requests.get(url, headers={"Authorization": f"Bearer {token}", "tenantid": _TENANT_ID}, timeout=60)
     r.raise_for_status()
     return r.json()
 
