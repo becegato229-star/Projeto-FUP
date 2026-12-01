@@ -59,6 +59,7 @@
       FL.api('GET', '/api/v2/feriados'), FL.api('GET', '/api/v2/senha'), FL.api('GET', '/api/v2/backups')
     ]);
     st.senhasTelas = (await FL.api('GET', '/api/v2/senha-tela', null, { silencioso: true })) || [];
+    st.mega = await FL.api('GET', '/api/v2/megaerp', null, { senha: true, silencioso: true });
     st.canhotos = (await FL.api('GET', '/api/v2/canhotos', null, { silencioso: true })) || {};
     st.imp = imp || {};
     st.listas = listas || [];
@@ -397,6 +398,7 @@
             <span style="display:flex;gap:12px"><button type="button" class="link" data-op="senha-tela" data-tela="${t.tela}" data-nome="${esc(t.nome)}">${t.definida ? 'Trocar' : 'Definir'}</button>
             ${t.definida ? `<button type="button" class="link" data-op="tirar-senha-tela" data-tela="${t.tela}" data-nome="${esc(t.nome)}">Tirar</button>` : ''}</span></div>`).join('')}
         </section>
+        ${htmlMegaerp()}
       </div>
       <section aria-labelledby="cfgHistBk" style="display:flex;flex-direction:column;gap:12px">
         <h2 id="cfgHistBk" style="margin:0;font-size:18px">Backups feitos</h2>
@@ -406,6 +408,41 @@
         </tbody></table></div>
         ${d != null && d >= 3 ? `<p class="aviso">Último backup há ${d} dias.</p>` : ''}
       </section></div>`;
+  }
+
+  // ---------------- Login do MegaERP ----------------
+  // Usado pelo PCP (Gráfico 3m e Follow up). A senha fica no banco do FlowLog,
+  // nunca volta para a tela e não vai no .zip do backup.
+  function htmlMegaerp() {
+    const m = st.mega || {}, t = st.megaTeste;
+    const selo = t ? (t.ok ? '<span class="selo ok">login aceito</span>' : '<span class="selo contorno">teste falhou</span>')
+      : (m.senha_definida ? '<span class="selo ok">guardado</span>' : '<span class="selo contorno">não cadastrado</span>');
+    return `<section class="fl-secao"><h2 style="font-size:20px">Login do MegaERP</h2>
+      <p>Usado pelo PCP (Gráfico 3m e Follow up) para consultar a API do Mega. ${selo}</p>
+      <div class="campo"><label for="cfgMegaUser">Usuário</label><input id="cfgMegaUser" type="text" autocomplete="off" value="${esc(m.usuario || '')}"></div>
+      <div class="campo"><label for="cfgMegaSenha">Senha</label><input id="cfgMegaSenha" type="password" autocomplete="new-password" placeholder="${m.senha_definida ? 'Guardada — deixe em branco para manter' : 'Digite a senha'}"></div>
+      ${t && !t.ok ? `<p class="aviso">${esc(t.erro || 'O teste falhou.')}</p>` : ''}
+      <span style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button type="button" class="btn" data-op="salvar-mega">Salvar e testar</button>
+      ${m.senha_definida ? '<button type="button" class="link" data-op="testar-mega">Só testar</button>' : ''}</span>
+    </section>`;
+  }
+
+  async function salvarMega() {
+    const u = el.querySelector('#cfgMegaUser').value.trim(), s = el.querySelector('#cfgMegaSenha').value;
+    if (!u) { FL.toast('Digite o usuário do MegaERP.', { erro: true }); return; }
+    if (!s && !(st.mega && st.mega.senha_definida)) { FL.toast('Digite a senha do MegaERP.', { erro: true }); return; }
+    if (!(await FL.api('PUT', '/api/v2/megaerp', { usuario: u, senha: s || null }, { senha: true }))) return;
+    await carregar();
+    await testarMega();
+  }
+
+  async function testarMega() {
+    FL.toast('Testando o login no MegaERP…');
+    const r = await FL.api('POST', '/api/v2/megaerp/testar', null, { senha: true });
+    if (!r) return;
+    st.megaTeste = r; desenhar();
+    if (r.ok) FL.toast('MegaERP: login aceito. O Gráfico 3m atualiza em seguida.');
+    else FL.toast('MegaERP: ' + (r.erro || 'o teste falhou.'), { erro: true });
   }
 
   async function baixarBackup() {
@@ -447,6 +484,8 @@
       if (op === 'novo-feriado') return novoFeriado();
       if (op === 'remover-feriado') return removerFeriado(t.dataset.id);
       if (op === 'baixar') return baixarBackup();
+      if (op === 'salvar-mega') return salvarMega();
+      if (op === 'testar-mega') return testarMega();
       if (op === 'definir-senha') { if (await FL.definirSenha()) { await carregar(); desenhar(); } return; }
       if (op === 'trocar-senha') { await FL.definirSenha(true); return; }
       if (op === 'senha-tela') {

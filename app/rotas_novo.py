@@ -22,7 +22,7 @@ from .configuracoes import (
 )
 from .database import get_session
 from .models import (
-    BackupRegistro, Feriado, FupRegistro, ImportacaoRegistro, MotivoFup, OpcaoLista,
+    BackupRegistro, Configuracao, Feriado, FupRegistro, ImportacaoRegistro, MotivoFup, OpcaoLista,
     TransportadoraRegistro,
 )
 
@@ -122,6 +122,54 @@ def contagens_menu(session: Session = Depends(get_session)):
 @router.get("/prazos")
 def obter_prazos(session: Session = Depends(get_session)):
     return {"prazos": ler_prazos(session), "padrao": PRAZOS_PADRAO}
+
+
+# --- Login do MegaERP (usado pelo PCP: Gráfico 3m e Follow up) ---------------
+# A senha nunca volta para o navegador: só se ela está guardada.
+
+class LoginMegaerp(BaseModel):
+    usuario: str
+    senha: Optional[str] = None  # vazio = mantém a guardada
+
+
+@router.get("/megaerp", dependencies=[Depends(exigir_senha)])
+def megaerp_ver(session: Session = Depends(get_session)):
+    u, p = session.get(Configuracao, "megaerp_usuario"), session.get(Configuracao, "megaerp_senha")
+    return {"usuario": u.valor if u else None, "senha_definida": bool(p and p.valor),
+            "atualizado_em": p.atualizado_em if p else None, "atualizado_por": p.atualizado_por if p else None}
+
+
+@router.put("/megaerp", dependencies=[Depends(exigir_senha)])
+def megaerp_salvar(dados: LoginMegaerp, session: Session = Depends(get_session),
+                   por: Optional[str] = Depends(usuario_atual)):
+    usuario = dados.usuario.strip()
+    if not usuario:
+        raise HTTPException(400, "Digite o usuário do MegaERP.")
+    pares = {"megaerp_usuario": usuario}
+    if dados.senha:
+        pares["megaerp_senha"] = dados.senha
+    elif not session.get(Configuracao, "megaerp_senha"):
+        raise HTTPException(400, "Digite a senha do MegaERP.")
+    for chave, valor in pares.items():
+        cfg = session.get(Configuracao, chave) or Configuracao(chave=chave)
+        cfg.valor, cfg.atualizado_em, cfg.atualizado_por = valor, agora_brasil(), por
+        session.add(cfg)
+    session.commit()
+    return {"ok": True}
+
+
+@router.post("/megaerp/testar", dependencies=[Depends(exigir_senha)])
+async def megaerp_testar():
+    import asyncio
+    from pcp import megaerp, vendas_snapshot
+    try:
+        await asyncio.to_thread(megaerp._autenticar)
+    except Exception as e:
+        if "Connect" in type(e).__name__ or "Timeout" in type(e).__name__:
+            return {"ok": False, "erro": f"Sem conexão com a API do MegaERP ({megaerp._BASE_URL})."}
+        return {"ok": False, "erro": str(e)[:300]}
+    vendas_snapshot._estado["proxima_tentativa"] = None  # gráfico tenta de novo já
+    return {"ok": True}
 
 
 @router.put("/prazos", dependencies=[Depends(exigir_senha)])

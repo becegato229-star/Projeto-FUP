@@ -2434,6 +2434,9 @@ def _gerar_backup_zip():
         destino = sqlite3.connect(copia_banco)
         try:
             origem.backup(destino)
+            # o backup sai sem a senha do MegaERP (o .zip é baixado e guardado fora)
+            destino.execute("DELETE FROM configuracao WHERE chave = 'megaerp_senha'")
+            destino.commit()
         finally:
             destino.close()
             origem.close()
@@ -2700,6 +2703,19 @@ _spec = importlib.util.spec_from_file_location("pcp_main", _PCP_DIR / "main.py")
 pcp_main = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pcp_main)
 app.mount("/pcp", pcp_main.app)
+
+import pcp.megaerp as _pcp_megaerp  # mesmo módulo que o PCP usa
+
+
+def _login_megaerp():
+    """Login do MegaERP salvo em Configurações (fica no banco, fora do GitHub)."""
+    from .models import Configuracao as _Cfg
+    with Session(engine) as s:
+        u, p = s.get(_Cfg, "megaerp_usuario"), s.get(_Cfg, "megaerp_senha")
+        return (u.valor if u else None), (p.valor if p else None)
+
+
+_pcp_megaerp.CREDENCIAIS = _login_megaerp
 
 
 # --- Senha do PCP ----------------------------------------------------

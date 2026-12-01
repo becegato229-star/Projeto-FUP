@@ -37,14 +37,29 @@ _LABELS = [p["label"] for p in PRODUTOS]
 _CACHE_TTL = 300  # 5 minutos
 _cache = {"ts": 0.0, "data": None}
 
+# Quem hospeda o PCP (o FlowLog) pode entregar o login guardado nas
+# Configurações: função que devolve (usuario, senha). Sem ela, ou se ela não
+# tiver login, valem as variáveis de ambiente MEGAERP_USER / MEGAERP_PASS.
+CREDENCIAIS = None
+
+
+def _credenciais() -> tuple:
+    if CREDENCIAIS:
+        try:
+            usuario, senha = CREDENCIAIS() or (None, None)
+            if usuario and senha:
+                return usuario, senha
+        except Exception as e:
+            print(f"[megaerp] não li o login das Configurações: {e}")
+    return os.environ.get("MEGAERP_USER"), os.environ.get("MEGAERP_PASS")
+
 
 def _autenticar() -> str:
-    user = os.environ.get("MEGAERP_USER")
-    senha = os.environ.get("MEGAERP_PASS")
+    user, senha = _credenciais()
     if not user or not senha:
         raise RuntimeError(
-            "Credenciais do MegaERP não configuradas — defina as variáveis "
-            "de ambiente MEGAERP_USER e MEGAERP_PASS antes de iniciar o servidor."
+            "Login do MegaERP não configurado — cadastre em FlowLog › Configurações › "
+            "Backup › Login do MegaERP (ou nas variáveis MEGAERP_USER / MEGAERP_PASS)."
         )
     r = requests.post(
         f"{_BASE_URL}/api/Auth/SignIn",
@@ -54,7 +69,7 @@ def _autenticar() -> str:
     )
     if r.status_code == 401:
         raise RuntimeError("MegaERP recusou o login (usuário ou senha inválidos) — confira "
-                           "MEGAERP_USER e MEGAERP_PASS.")
+                           "o Login do MegaERP nas Configurações do FlowLog.")
     r.raise_for_status()
     token = r.json().get("accessToken")
     if not token:
