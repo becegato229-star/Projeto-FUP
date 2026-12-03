@@ -26,7 +26,7 @@ from .models import (
     SnapshotPedidoDiario,
     TransportadoraRegistro, TransportadoraRegistroCreate,
 )
-from .importer import importar_planilha, recalcular_status_e_atrasos, migrar_nfs_antigas
+from .importer import importar_planilha, recalcular_status_e_atrasos, migrar_nfs_antigas, aplicar_datas_da_carteira
 from .fup_lote import importar_fup_em_lote
 from .fuso import hoje_brasil
 from .snapshot import capturar_snapshot_do_dia, loop_captura_diaria
@@ -102,6 +102,9 @@ async def on_startup():
         # v2: copia a NF única de cada pedido antigo para a tabela de NFs (uma vez)
         migrar_nfs_antigas(session)
         _apagar_notas_com_cfop_bloqueado(session)
+        # 03/12: data de entrega pela Carteira já guardada (sem esperar a próxima importação)
+        if aplicar_datas_da_carteira(session):
+            session.commit()
         # recalcula status/atraso de todos os pedidos com a lógica mais recente
         # (sem isso, correções de cálculo só apareceriam na próxima importação)
         recalcular_status_e_atrasos(session)
@@ -2863,7 +2866,6 @@ def tela_nova():
 
 @app.get("/")
 def index():
-    return FileResponse(
-        "static/index.html",
-        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
-    )
+    # 03/12: a tela antiga foi apagada; o endereço sem /novo abre a tela nova
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse("/novo", status_code=302)

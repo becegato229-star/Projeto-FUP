@@ -309,6 +309,40 @@ def migrar_nfs_antigas(session: Session) -> int:
     return criadas
 
 
+def aplicar_datas_da_carteira(session: Session) -> int:
+    """Data de entrega do pedido = a menor "Data de entrega" dos itens dele
+    que estão na Carteira agora (mesma conta do PCP). Decisão do Rian (03/12):
+    - a Carteira manda; a OE (e a reserva da expedição) só valem para pedido
+      que nunca apareceu na Carteira — elas só preenchem data vazia;
+    - pedido que saiu da Carteira (faturado) fica com a última data vista:
+      a data nunca some;
+    - a nova data digitada à mão não é mexida (campo próprio).
+    Pode rodar quantas vezes quiser: sem mudança na Carteira, não muda nada.
+    Devolve quantos pedidos tiveram a data trocada."""
+    session.flush()  # itens que acabaram de chegar da planilha entram na conta
+    menores: dict = {}
+    for numero, entrega in session.exec(
+        select(PedidoItem.numero_pedido, PedidoItem.data_entrega).where(
+            PedidoItem.na_carteira == True, PedidoItem.origem == "carteira",  # noqa: E712
+            PedidoItem.data_entrega != None)  # noqa: E711
+    ).all():
+        if numero not in menores or entrega < menores[numero]:
+            menores[numero] = entrega
+    if not menores:
+        return 0
+    mudou = 0
+    for pedido in session.exec(select(Pedido)).all():
+        nova = menores.get(pedido.numero_pedido)
+        if nova is None:
+            continue
+        if pedido.data_entrega_prevista != nova:
+            pedido.data_entrega_prevista = nova
+            pedido.updated_at = datetime.utcnow()
+            session.add(pedido)
+            mudou += 1
+    return mudou
+
+
 def importar_carteira(df: pd.DataFrame, session: Session) -> dict:
     """Carteira de pedidos: um item de pedido pendente por linha.
     - Pedido que está na planilha: os itens dele são trocados pelos da planilha.
@@ -400,6 +434,9 @@ def importar_carteira(df: pd.DataFrame, session: Session) -> dict:
     if qtd_invalida:
         avisos.append(f"{qtd_invalida} linha(s) com quantidade ilegível ficaram sem quantidade.")
 
+    # 03/12: a data de entrega do pedido passa a ser a da Carteira (igual ao PCP)
+    datas_mudaram = aplicar_datas_da_carteira(session)
+
     total_itens = sum(len(v) for v in por_pedido.values())
     repetidas = 0
     for numero, linhas in por_pedido.items():
@@ -415,7 +452,8 @@ def importar_carteira(df: pd.DataFrame, session: Session) -> dict:
         avisos.append(f"{len(ignorados_aberto)} pedido(s) com situação \"Aberto\" foram ignorados: " + ", ".join(sorted(ignorados_aberto)[:10]) + ".")
     return {
         "registros_processados": total_itens,
-        "resumo": f"{total_itens} itens · {len(por_pedido)} pedidos" + (f" · {sairam} itens saíram da carteira" if sairam else ""),
+        "resumo": f"{total_itens} itens · {len(por_pedido)} pedidos" + (f" · {sairam} itens saíram da carteira" if sairam else "")
+                  + (f" · {datas_mudaram} datas de entrega atualizadas" if datas_mudaram else ""),
         "avisos": avisos,
     }
 
