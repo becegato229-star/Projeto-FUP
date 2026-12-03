@@ -177,6 +177,7 @@
       if (r.nova && !r.quem) { FL.toast(`Pedido ${p.pedido}: diga quem pediu a nova data.`, { erro: true }); return; }
     }
     const itens = ls.map((p) => { const r = st.rasc[p.pedido]; return { pedido: p.pedido, situacao: r.sit, motivo: r.sit === 'ok' ? null : r.motivo, observacao: (r.obs || '').trim() || null }; });
+    if (!(await FL.garantirNome())) return;
     const r = await FL.api('POST', '/api/v2/fup', { data: st.hoje, itens });
     if (!r) return;
     const antesDatas = [];
@@ -237,6 +238,7 @@
           const f = e.target.files[0];
           if (!f) return;
           const fd = new FormData(); fd.append('file', f);
+          if (!(await FL.garantirNome())) return;
           const r = await FL.api('POST', '/api/importar-fup-lote', null, { form: fd });
           e.target.value = '';
           if (!r) return;

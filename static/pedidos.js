@@ -84,16 +84,14 @@
     }
     const lista = filtrados();
     const atras = lista.filter((p) => p.atrasado).length;
-    const avisos = lista.filter((p) => p.aviso).length;
     const encerr = lista.filter((p) => p.status === 'Encerrado').length;
     const temPer = !!(st.periodo.de || st.periodo.ate);
     const abas = [{ id: 'todos', rotulo: 'Todos', qtd: st.dados.length }, { id: 'atrasados', rotulo: 'Atrasados', qtd: st.dados.filter((p) => p.atrasado).length, alerta: true }];
     const visiveis = lista.slice(0, st.limite);
     el.innerHTML = cabecalho() + `
-      <div class="fl-cartoes fl-entra d1">
+      <div class="fl-cartoes ped-3 fl-entra d1">
         <button type="button" class="fl-cartao" data-cartao="todos"><span class="v">${FL.num(lista.length)}</span><span class="r">Pedidos no filtro</span><span class="s">de ${FL.num(st.dados.length)} no total</span></button>
         <button type="button" class="fl-cartao" data-cartao="atrasados"><span class="v" style="color:${atras ? 'var(--alerta)' : '#000'}">${FL.num(atras)}</span><span class="r">Atraso de produção</span><span class="s">não faturado após a data prometida</span></button>
-        <button type="button" class="fl-cartao" data-cartao="avisos"><span class="v" style="color:${avisos ? 'var(--alerta)' : '#000'}">${FL.num(avisos)}</span><span class="r">Avisos (sem canhoto)</span><span class="s">NF sem canhoto após o prazo</span></button>
         <button type="button" class="fl-cartao" data-cartao="encerrados"><span class="v">${FL.num(encerr)}</span><span class="r">Encerrados</span><span class="s">canhoto em todas as NFs</span></button>
       </div>
       <div class="fl-entra d1" style="display:flex;flex-direction:column;gap:12px">
@@ -434,7 +432,6 @@
         const c = t.dataset.cartao;
         if (c === 'atrasados') st.aba = 'atrasados';
         else if (c === 'todos') { st.aba = 'todos'; }
-        else if (c === 'avisos') { location.hash = '#avisos'; return; }
         else if (c === 'encerrados') { st.aba = 'todos'; st.filtros = Object.assign({}, st.filtros, { status: ['Encerrado'] }); }
         st.limite = POR_PAGINA; desenhar(); return;
       }

@@ -43,43 +43,34 @@
   };
 
   // ------------------------------------------------------------------
-  // Quem está usando (sem login) e senha de administrador
+  // Nome de quem registra (sem login) e senha de administrador
   // ------------------------------------------------------------------
   const lerLocal = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const gravarLocal = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sem armazenamento */ } };
   const lerSessao = (k) => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };
   const gravarSessao = (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) { /* sem armazenamento */ } };
   FL.usuario = () => lerLocal('fl_usuario') || '';
-  FL.PESSOAS = ['Rian', 'Silvia', 'Norma', 'Calebe', 'Vitor', 'Elizeu', 'Guilherme'];
 
-  FL.escolherUsuario = function (obrigatorio) {
+  // Sem pergunta no início (26/11): o nome (texto livre, até 10 letras) é pedido só na hora de salvar
+  // e o navegador lembra. Serve só para o "Registrado por".
+  const MAX_NOME = 10;
+  FL.escolherUsuario = function () {
     return new Promise((resolve) => {
-      const atual = FL.usuario();
-      const html = `
-        <p>O nome aparece nos registros (“Registrado por”).</p>
-        <div class="chips" role="group" aria-label="Pessoas">
-          ${FL.PESSOAS.map((p) => `<button type="button" class="chip" data-nome="${esc(p)}" aria-pressed="${p === atual}">${esc(p)}</button>`).join('')}
-        </div>
-        <div class="campo"><label for="flOutroNome">Ou escreva o seu nome</label>
-          <input id="flOutroNome" type="text" maxlength="40" value="${FL.PESSOAS.includes(atual) ? '' : esc(atual)}"></div>`;
-      const m = FL.modal({ titulo: 'Quem está usando?', icone: 'neutro', html, botao: 'Pronto', semVoltar: obrigatorio,
+      FL.modal({ titulo: 'Seu nome', icone: 'neutro', botao: 'Pronto',
+        html: `<div class="campo"><label for="flNome">Nome</label><input id="flNome" type="text" maxlength="${MAX_NOME}" value="${esc(FL.usuario())}" autocomplete="off"></div>`,
         aoConfirmar: (el) => {
-          const sel = el.querySelector('.chip[aria-pressed="true"]');
-          const nome = (el.querySelector('#flOutroNome').value.trim() || (sel && sel.dataset.nome) || '').slice(0, 40);
-          if (!nome) { FL.toast('Escolha ou escreva um nome.', { erro: true }); return false; }
+          const nome = el.querySelector('#flNome').value.trim().slice(0, MAX_NOME);
+          if (!nome) { FL.toast('Escreva seu nome.', { erro: true }); return false; }
           gravarLocal('fl_usuario', nome);
           atualizarUsuarioTopo();
           resolve(nome);
           return true;
         },
         aoFechar: () => resolve(FL.usuario()) });
-      m.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => {
-        m.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', 'false'));
-        b.setAttribute('aria-pressed', 'true');
-        m.querySelector('#flOutroNome').value = '';
-      }));
     });
   };
+  // Antes de salvar algo fora de uma gaveta: garante que há um nome
+  FL.garantirNome = async () => FL.usuario() || (await FL.escolherUsuario()) || '';
 
   FL.senhaGuardada = () => lerSessao('fl_senha');
 
@@ -274,7 +265,7 @@
           <button type="button" class="btn-fechar" aria-label="Fechar" data-fechar>${FL.icone.x}</button></div>
         <div class="meio">${op.html || ''}<p class="aviso" role="alert" hidden data-erro></p></div>
         <div class="pe">
-          ${op.semAutor ? '' : `<span class="autor">Será registrado por <b>${esc(FL.usuario() || '—')}</b> · agora</span>`}
+          ${op.semAutor ? '' : `<label class="autor">Registrado por <input type="text" data-autor maxlength="${MAX_NOME}" value="${esc(FL.usuario())}" placeholder="seu nome" autocomplete="off" style="width:110px;min-height:30px;font-size:13px;padding:0 8px"></label>`}
           <div class="botoes">
             <button type="button" class="btn sec grande" data-fechar>${esc(op.cancelar || 'Cancelar')}</button>
             ${op.botao ? `<button type="button" class="btn grande" data-salvar>${esc(op.botao)}</button>` : ''}
@@ -287,6 +278,12 @@
     const salvar = el.querySelector('[data-salvar]');
     if (salvar) salvar.addEventListener('click', async () => {
       el.erro('');
+      const autor = el.querySelector('[data-autor]');
+      if (autor) {
+        const nome = autor.value.trim().slice(0, MAX_NOME);
+        if (!nome) { FL.toast('Escreva seu nome.', { erro: true }); autor.focus(); return; }
+        if (nome !== FL.usuario()) { gravarLocal('fl_usuario', nome); atualizarUsuarioTopo(); }
+      }
       salvar.disabled = true;
       try { if (await op.aoSalvar(el)) fechar(); } finally { salvar.disabled = false; }
     });
@@ -422,11 +419,10 @@
   FL.contagens = {};
 
   function htmlItem(m, atual) {
-    const pronta = !!m.href || !!FL.telas[m.id];
     const qtd = FL.contagens[m.id];
     return `<a class="fl-item${m.sub ? ' sub' : ''}" href="${m.href || '#' + m.id}" ${m.id === atual ? 'aria-current="page"' : ''}>
       <svg aria-hidden="true" width="${m.sub ? 16 : 20}" height="${m.sub ? 16 : 20}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${m.icone}</svg>
-      <span class="nome">${esc(m.nome)}</span>${qtd ? `<span class="qtd">${esc(qtd)}</span>` : ''}${pronta ? '' : '<span class="velho" title="Ainda na tela antiga">1.0</span>'}</a>`;
+      <span class="nome">${esc(m.nome)}</span>${qtd ? `<span class="qtd">${esc(qtd)}</span>` : ''}</a>`;
   }
   function desenharMenu(atual) {
     const nav = document.querySelector('.fl-nav');
@@ -434,9 +430,10 @@
     nav.querySelector('[data-menu2]').innerHTML = MENU2.map((m) => htmlItem(m, atual)).join('');
   }
   function atualizarUsuarioTopo() {
-    const nome = FL.usuario() || 'Quem está usando?';
+    const nome = FL.usuario();
     const b = document.querySelector('.fl-usuario');
     if (!b) return;
+    b.hidden = !nome;
     b.querySelector('.ini').textContent = (FL.usuario() || '?').charAt(0).toUpperCase();
     b.querySelector('b').textContent = nome;
   }
@@ -463,13 +460,13 @@
               <input id="flBuscaTopo" type="search" placeholder="Buscar pedido, NF ou cliente (com ou sem ponto)">
               <kbd>Ctrl K</kbd>
             </form>
-            <button type="button" class="fl-usuario" title="Trocar quem está usando"><span class="ini" aria-hidden="true">?</span><span class="nome"><b>Quem está usando?</b><small>trocar</small></span></button>
+            <button type="button" class="fl-usuario" title="Trocar o nome" hidden><span class="ini" aria-hidden="true">?</span><span class="nome"><b></b><small>trocar</small></span></button>
           </header>
           <main class="fl-pagina" id="flPagina"></main>
         </div>
       </div>`;
     document.querySelector('[data-hamb]').addEventListener('click', () => document.querySelector('.fl-nav').classList.toggle('aberto'));
-    document.querySelector('.fl-usuario').addEventListener('click', () => FL.escolherUsuario(false));
+    document.querySelector('.fl-usuario').addEventListener('click', () => FL.escolherUsuario());
     document.getElementById('flBuscaTopo').addEventListener('input', FL.aplicarBusca);
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); const i = document.getElementById('flBuscaTopo'); i.focus(); i.select(); }
@@ -478,11 +475,8 @@
   }
 
   function telaNaoPronta(el, id) {
-    const m = MENU.concat(MENU2).find((x) => x.id === id) || { nome: id };
-    el.innerHTML = `<div class="fl-cabeca fl-entra"><div class="txt"><h1>${esc(m.nome)}</h1></div></div>
-      <div class="fl-secao fl-entra d1" style="max-width:640px"><h2>Enquanto isso, use a tela antiga</h2>
-      
-      <a class="btn" href="/" style="align-self:flex-start">Abrir o FlowLog 1.0</a></div>`;
+    el.innerHTML = `<div class="fl-cabeca fl-entra"><div class="txt"><h1>Tela não encontrada</h1></div></div>
+      <div class="fl-secao fl-entra d1" style="max-width:640px"><a class="btn" href="#pedidos" style="align-self:flex-start">Ir para Pedidos</a></div>`;
   }
 
   function navegar() {
@@ -510,6 +504,5 @@
     window.addEventListener('hashchange', navegar);
     navegar();
     FL.atualizarContagens();
-    if (!FL.usuario()) setTimeout(() => FL.escolherUsuario(true), 300);
   };
 })();
