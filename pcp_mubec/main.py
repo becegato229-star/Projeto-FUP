@@ -2873,7 +2873,7 @@ async def relatorio_vendas(request: Request):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Vendas Semanais — GE e BICRO X 3000</title>
+  <title>Vendas Semanais — GE + BICRO X 3000</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;700;900&display=swap">
   <link rel="icon" href="__ROOT_PATH__/mubec-forma-cor.svg">
@@ -2954,7 +2954,7 @@ async def relatorio_vendas(request: Request):
     <h1>Vendas Semanais por Produto</h1>
   </div>
   <div class="wrap">
-  <p class="sub">Itens GE e BICRO × 3000 (barra cheia = GE, barra só com contorno = BICRO) — MegaERP (aberto + aprovado + faturado)</p>
+  <p class="sub">Itens GE e BICRO × 3000 (cada barra soma GE + BICRO do mesmo tamanho) — MegaERP (aberto + aprovado + faturado)</p>
   <p class="status" id="status"></p>
 
   <div class="card">
@@ -2976,7 +2976,7 @@ async def relatorio_vendas(request: Request):
       </div>
       <p class="modal-sub" id="modal-sub"></p>
       <table>
-        <thead><tr><th>Pedido</th><th>Cliente</th><th>Qtd</th><th>Entrega</th><th>Status</th></tr></thead>
+        <thead><tr><th>Pedido</th><th>Cliente</th><th>Tipo</th><th>Qtd</th><th>Entrega</th><th>Status</th></tr></thead>
         <tbody id="modal-corpo"></tbody>
       </table>
     </div>
@@ -3008,10 +3008,11 @@ function abrirModal(semanaKey, semanaLabel, produtoLabel) {
     <tr>
       <td>${p.pedido ?? '—'}</td>
       <td>${p.cliente ?? '—'}</td>
+      <td>${p.tipo ?? '—'}</td>
       <td>${(p.quantidade || 0).toLocaleString('pt-BR')}</td>
       <td>${(p.data_entrega || '').split('-').reverse().join('/')}</td>
       <td>${STATUS_LABEL[p.status] || p.status || '—'}</td>
-    </tr>`).join('') || '<tr><td colspan="5" style="color:#5C6566">Sem pedidos.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="6" style="color:#5C6566">Sem pedidos.</td></tr>';
   document.getElementById('modal-overlay').classList.add('aberto');
 }
 
@@ -3038,15 +3039,15 @@ function desenhar(semanas, produtos) {
   const datasets = produtos.map(p => ({
     label: p.label,
     data: semanas.map(s => s[p.label] || 0),
-    backgroundColor: p.contorno ? '#FFFFFF' : p.cor,   // BICRO: barra vazada, só contorno
+    backgroundColor: p.cor,
     borderColor: p.cor,
-    borderWidth: p.contorno ? 2 : 0,
+    borderWidth: 0,
     borderRadius: 3,
   }));
-  const metas = produtos.filter(p => p.meta).map(p => ({ label: p.label, valor: p.meta, cor: p.cor }));
+  const metas = produtos.map(p => ({ label: p.label, valor: p.meta, cor: p.cor }));
 
   const wrap = document.getElementById('grafico-wrap');
-  wrap.style.height = Math.max(500, semanas.length * produtos.length * 30 + 100) + 'px';
+  wrap.style.height = Math.max(500, semanas.length * produtos.length * 60 + 100) + 'px';
   wrap.style.maxWidth = '860px';
   wrap.style.display = 'block';
 
@@ -3110,7 +3111,7 @@ function desenhar(semanas, produtos) {
   produtos.forEach(p => {
     const div = document.createElement('div');
     div.className = 'legenda-item';
-    div.innerHTML = `<span class="legenda-cor" style="background:${p.contorno ? '#FFFFFF' : p.cor};border:2px solid ${p.cor};box-sizing:border-box"></span> ${p.label}`;
+    div.innerHTML = `<span class="legenda-cor" style="background:${p.cor}"></span> ${p.label}`;
     leg.appendChild(div);
   });
   metas.forEach(m => {

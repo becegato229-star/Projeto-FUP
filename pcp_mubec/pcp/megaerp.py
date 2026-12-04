@@ -26,16 +26,24 @@ _TENANT_ID = os.environ.get("MEGAERP_TENANT", "2cd019d0-0386-11ed-9028-19d88715b
 _STATUSES = ["aberto", "aprovado", "faturado", "faturadoParcial"]
 
 PRODUTOS = [
-    {"label": "GE 1/4 X 3000",  "cor": "#48D597", "meta": 25000},
-    {"label": "GE 3/8 X 3000",  "cor": "#000000", "meta": 8000},
-    {"label": "GE 5/16 X 3000", "cor": "#717C7D", "meta": 6000},
-    # Bicromatizados de 3 m: mesma cor do GE do mesmo tamanho, barra só com contorno.
-    # Ainda sem meta (meta None = o gráfico não desenha linha de meta).
-    {"label": "BICRO 1/4 X 3000",  "cor": "#48D597", "meta": None, "contorno": True},
-    {"label": "BICRO 3/8 X 3000",  "cor": "#000000", "meta": None, "contorno": True},
-    {"label": "BICRO 5/16 X 3000", "cor": "#717C7D", "meta": None, "contorno": True},
+    # Cada barra soma os itens GE e BICRO (bicromatizado) do mesmo tamanho; "padroes"
+    # são os trechos da descrição do produto no MegaERP que entram na barra.
+    {"label": "GE + BICRO 1/4 X 3000",  "cor": "#48D597", "meta": 25000,
+     "padroes": ["GE 1/4 X 3000", "BICRO 1/4 X 3000"]},
+    {"label": "GE + BICRO 3/8 X 3000",  "cor": "#000000", "meta": 8000,
+     "padroes": ["GE 3/8 X 3000", "BICRO 3/8 X 3000"]},
+    {"label": "GE + BICRO 5/16 X 3000", "cor": "#717C7D", "meta": 6000,
+     "padroes": ["GE 5/16 X 3000", "BICRO 5/16 X 3000"]},
 ]
-_LABELS = [p["label"] for p in PRODUTOS]
+
+
+def _classificar(desc: str):
+    """(rótulo da barra, tipo 'GE'|'BICRO') do item, ou (None, None) se não for 3 m."""
+    for p in PRODUTOS:
+        for pad in p["padroes"]:
+            if pad in desc:
+                return p["label"], pad.split(" ")[0]
+    return None, None
 
 # Cache curto em memória — evita autenticar + varrer 4 status na API a cada
 # refresh da página; os dados de venda não mudam segundo a segundo.
@@ -106,7 +114,7 @@ def _buscar_itens_ge_3000(dias: int = 45) -> list[dict]:
             for j in (p.get("itens") or []):
                 produto = j.get("produto") or {}
                 desc = produto.get("descricao") or ""
-                label = next((l for l in _LABELS if l in desc), None)
+                label, tipo = _classificar(desc)
                 if not label:
                     continue
                 entregas = j.get("programacaoEntregas") or []
@@ -115,6 +123,7 @@ def _buscar_itens_ge_3000(dias: int = 45) -> list[dict]:
                     continue
                 itens.append({
                     "produto":        label,
+                    "tipo":           tipo,
                     "descricao":      desc,
                     "item_codigo":    produto.get("codigo"),
                     "quantidade":     j.get("quantidade") or 0,
@@ -181,6 +190,7 @@ def vendas_semanais(con, dias: int = 45) -> tuple[list[dict], dict[str, list[dic
             "quantidade":     it["quantidade"],
             "data_entrega":   it["data_entrega"].split("T")[0],
             "status":         it["status_pedido"],
+            "tipo":           it["tipo"],
         })
 
     nomes = _nomes_clientes(con, {v["cliente_codigo"] for v in itens if v["cliente_codigo"]})
