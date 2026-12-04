@@ -29,6 +29,11 @@ PRODUTOS = [
     {"label": "GE 1/4 X 3000",  "cor": "#48D597", "meta": 25000},
     {"label": "GE 3/8 X 3000",  "cor": "#000000", "meta": 8000},
     {"label": "GE 5/16 X 3000", "cor": "#717C7D", "meta": 6000},
+    # Bicromatizados de 3 m: mesma cor do GE do mesmo tamanho, barra só com contorno.
+    # Ainda sem meta (meta None = o gráfico não desenha linha de meta).
+    {"label": "BICRO 1/4 X 3000",  "cor": "#48D597", "meta": None, "contorno": True},
+    {"label": "BICRO 3/8 X 3000",  "cor": "#000000", "meta": None, "contorno": True},
+    {"label": "BICRO 5/16 X 3000", "cor": "#717C7D", "meta": None, "contorno": True},
 ]
 _LABELS = [p["label"] for p in PRODUTOS]
 

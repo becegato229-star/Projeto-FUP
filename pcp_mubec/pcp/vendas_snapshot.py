@@ -99,6 +99,12 @@ def ler(agora: datetime | None = None) -> dict:
     return resp
 
 
+def _assinatura() -> list:
+    """Produtos que a cópia guardada cobre; se a lista mudar, a cópia fica defasada."""
+    from pcp.megaerp import PRODUTOS
+    return [p["label"] for p in PRODUTOS]
+
+
 def _consultar_e_guardar(slot: datetime) -> bool:
     """Consulta o MegaERP (bloqueante). True se deu certo e a cópia foi trocada."""
     from pcp.megaerp import vendas_semanais
@@ -121,7 +127,7 @@ def _consultar_e_guardar(slot: datetime) -> bool:
             "VALUES (1, ?, ?, ?, NULL, NULL) "
             "ON CONFLICT(id) DO UPDATE SET dados=excluded.dados, atualizado_em=excluded.atualizado_em, "
             "slot_coberto=excluded.slot_coberto, ultimo_erro=NULL, erro_em=NULL",
-            (json.dumps({"semanas": semanas, "detalhe": detalhe}),
+            (json.dumps({"semanas": semanas, "detalhe": detalhe, "assinatura": _assinatura()}),
              agora.strftime("%Y-%m-%d %H:%M:%S"), slot.strftime("%Y-%m-%d %H:%M")),
         )
         con.commit()
@@ -146,6 +152,11 @@ async def agendador():
                 con.close()
             coberto = linha[2] if linha else None
             pendente = coberto is None or coberto < slot.strftime("%Y-%m-%d %H:%M")
+            if not pendente:  # mudou a lista de produtos? consulta de novo já
+                try:
+                    pendente = json.loads(linha[0] or "{}").get("assinatura") != _assinatura()
+                except Exception:
+                    pendente = True
             prox = _estado["proxima_tentativa"]
             if pendente and (prox is None or agora >= prox):
                 _estado["atualizando"] = True
