@@ -230,3 +230,97 @@ def finalizar_por_status(con, status: list[str], data: str | None = None,
         raise
     resp.update(aplicado=True, eventos_criados=criados)
     return resp
+
+
+# ───────────────────────── excluir por status (com cópia para restaurar) ─────────────────────────
+
+_TABELAS_OP = ("ordens_producao", "eventos_etapa", "op_datas_etapa", "op_destinos", "op_pedidos")
+
+
+def _linhas(con, tabela: str, ids: list[int]) -> list[dict]:
+    if not ids:
+        return []
+    marc = ",".join("?" * len(ids))
+    cur = con.execute(f"SELECT * FROM {tabela} WHERE op_id IN ({marc})", ids)
+    cols = [d[0] for d in cur.description]
+    return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def excluir_por_status(con, status: list[str], tag: str | None = None, aplicar: bool = False) -> dict:
+    """Exclui as OPs cujo status (o da aba Ordens de Prod.) está em `status`.
+    Antes de apagar, guarda uma cópia completa (OP, eventos, datas, destinos, pedidos)
+    na tabela lote_backup sob a tag — `restaurar_exclusao(tag)` devolve tudo."""
+    import json
+    from datetime import datetime
+    status = [s.strip() for s in status if s and s.strip()]
+    if not status:
+        raise ValueError("Informe ao menos um status.")
+    tag = tag or f"lote-excluir-{date.today().isoformat()}"
+    if not tag.startswith("lote-"):
+        tag = "lote-" + tag
+
+    desc = {r[0]: (r[1], r[2]) for r in con.execute(
+        "SELECT op.op_id, i.descricao, op.quantidade FROM ordens_producao op LEFT JOIN itens i ON i.codigo=op.item_codigo")}
+    alvo = []
+    for (oid,) in con.execute("SELECT op_id FROM ordens_producao ORDER BY op_id").fetchall():
+        st = status_listagem(con, oid)
+        if st in status:
+            d = desc.get(oid, (None, None))
+            alvo.append({"op": oid, "item": d[0], "quantidade": d[1], "status": st,
+                         "pedidos": [p["pedido"] for p in _pedidos(con, oid)]})
+    com_pedido = sum(1 for x in alvo if x["pedidos"])
+    resp = {"aplicado": False, "tag": tag, "total": len(alvo), "com_pedido": com_pedido,
+            "lista": alvo[:_LIMITE_LISTA]}
+    if not aplicar:
+        return resp
+
+    con.execute("CREATE TABLE IF NOT EXISTS lote_backup (tag TEXT PRIMARY KEY, criado_em TEXT, dados TEXT)")
+    if con.execute("SELECT 1 FROM lote_backup WHERE tag=?", (tag,)).fetchone():
+        raise ValueError(f"O lote '{tag}' já foi aplicado. Restaure-o antes de aplicar de novo.")
+    ids = [x["op"] for x in alvo]
+    try:
+        dados = {t: _linhas(con, t, ids) for t in _TABELAS_OP}
+        con.execute("INSERT INTO lote_backup (tag, criado_em, dados) VALUES (?,?,?)",
+                    (tag, datetime.now().isoformat(timespec="seconds"), json.dumps(dados, default=str)))
+        for t in ("eventos_etapa", "op_datas_etapa", "op_destinos", "op_pedidos", "ordens_producao"):
+            for i in range(0, len(ids), 500):
+                lote = ids[i:i + 500]
+                con.execute(f"DELETE FROM {t} WHERE op_id IN ({','.join('?' * len(lote))})", lote)
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    resp.update(aplicado=True, excluidas=len(ids))
+    return resp
+
+
+def _pedidos(con, oid: int) -> list[dict]:
+    from pcp.op_pedidos import pedidos_da_op
+    return pedidos_da_op(con, oid)
+
+
+def restaurar_exclusao(con, tag: str) -> dict:
+    import json
+    if not tag or not tag.startswith("lote-"):
+        raise ValueError("Tag de lote inválida.")
+    con.execute("CREATE TABLE IF NOT EXISTS lote_backup (tag TEXT PRIMARY KEY, criado_em TEXT, dados TEXT)")
+    row = con.execute("SELECT dados FROM lote_backup WHERE tag=?", (tag,)).fetchone()
+    if not row:
+        raise ValueError(f"Não há cópia guardada para o lote '{tag}'.")
+    dados = json.loads(row[0])
+    ja = {r[0] for r in con.execute("SELECT op_id FROM ordens_producao")}
+    conflito = [l["op_id"] for l in dados["ordens_producao"] if l["op_id"] in ja]
+    if conflito:
+        raise ValueError(f"OPs já existem de novo no PCP, nada foi restaurado: {conflito[:10]}")
+    try:
+        for t in _TABELAS_OP:
+            for l in dados[t]:
+                cols = list(l.keys())
+                con.execute(f"INSERT INTO {t} ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                            [l[c] for c in cols])
+        con.execute("DELETE FROM lote_backup WHERE tag=?", (tag,))
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    return {"tag": tag, "ops_restauradas": len(dados["ordens_producao"])}

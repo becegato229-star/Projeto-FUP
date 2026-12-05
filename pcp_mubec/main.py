@@ -2898,6 +2898,33 @@ async def ops_finalizar_por_status(payload: dict):
         con.close()
 
 
+@app.post("/api/ops/excluir-por-status")
+async def ops_excluir_por_status(payload: dict):
+    """Simula (aplicar=false) ou exclui as OPs em determinados status. A cópia das OPs
+    excluídas fica guardada (lote_backup) e pode ser restaurada."""
+    from pcp.lote_folhas import excluir_por_status
+    con = connect()
+    try:
+        return excluir_por_status(con, payload.get("status") or [], payload.get("tag"),
+                                  aplicar=bool(payload.get("aplicar")))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        con.close()
+
+
+@app.post("/api/ops/excluir-por-status/restaurar")
+async def ops_excluir_restaurar(payload: dict):
+    from pcp.lote_folhas import restaurar_exclusao
+    con = connect()
+    try:
+        return restaurar_exclusao(con, payload.get("tag", ""))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        con.close()
+
+
 @app.get("/api/ops/{op_id}/pedidos")
 async def op_pedidos_endpoint(op_id: int):
     """Pedidos vinculados à OP, com cliente, quantidade e data de entrega."""
@@ -3015,6 +3042,119 @@ async function desfazer() {
   if (!confirm('Desfazer o lote ' + SIMULADO.tag + '?')) return;
   try { const r = await chamar('/api/ops/lote-folhas/desfazer', { tag: SIMULADO.tag });
     $('res').innerHTML = '<div class="card"><div class="ok">Lote desfeito: ' + n(r.eventos_removidos) + ' registros removidos.</div></div>'; }
+  catch (e) { $('res').insertAdjacentHTML('beforeend', '<div class="aviso">' + esc(e.message) + '</div>'); }
+}
+</script>
+</body>
+</html>""")
+
+
+@app.get("/excluir-status", response_class=HTMLResponse)
+async def excluir_status_pagina(request: Request):
+    return _pagina_com_base(request, """<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Excluir OPs por situação — MUBEC</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;700;900&display=swap">
+  <link rel="icon" href="__ROOT_PATH__/mubec-forma-cor.svg">
+  <style>
+    :root { --preto:#000; --verde:#48D597; --verde-hover:#3BC487; --cinza:#717C7D; --texto2:#4D5556; --c1:#F4F5F5; --c2:#E3E6E6; --c3:#D9DCDC;
+            --alerta:#8A2C0D; --alerta-fundo:#FFE8D9; --r-card:0 18px 0 18px; --r-btn:0 10px 0 10px; --r-badge:0 6px 0 6px; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:"DM Sans",Arial,sans-serif; background:#fff; color:var(--preto); font-size:15px; }
+    .hdr { background:var(--preto); display:flex; align-items:center; gap:18px; padding:16px 28px; }
+    .hdr img { height:26px; }
+    .hdr h1 { font-size:15px; color:#fff; padding-left:18px; border-left:1px solid var(--cinza); }
+    .wrap { max-width:980px; margin:0 auto; padding:28px; }
+    h2 { font-size:22px; margin-bottom:6px; }
+    p.sub { color:var(--texto2); margin-bottom:14px; line-height:1.5; }
+    .card { border:1px solid var(--c3); border-radius:var(--r-card); padding:22px; margin-bottom:20px; }
+    .linha { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+    button { font-family:inherit; font-size:14px; font-weight:700; padding:9px 18px; border-radius:var(--r-btn); cursor:pointer; border:1px solid var(--preto); background:#fff; color:var(--preto); }
+    button.p { background:var(--verde); border-color:var(--verde); }
+    button.p:hover:not(:disabled) { background:var(--verde-hover); }
+    button:disabled { opacity:.45; cursor:default; }
+    label.chk { display:flex; gap:10px; align-items:center; margin-top:8px; }
+    label.chk input { accent-color:var(--preto); }
+    .num { font-size:30px; font-weight:900; }
+    .grade { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin:14px 0; }
+    .kpi { background:var(--c1); border-radius:var(--r-btn); padding:14px; }
+    table { width:100%; border-collapse:collapse; margin-top:10px; font-size:13px; }
+    th { background:var(--preto); color:#fff; text-align:left; padding:8px; }
+    td { padding:7px 8px; border-bottom:1px solid var(--c2); }
+    .aviso { background:var(--alerta-fundo); color:var(--alerta); padding:12px 14px; border-radius:var(--r-badge); margin-top:12px; }
+    .ok { background:#E3F7EE; color:#1E7A52; padding:12px 14px; border-radius:var(--r-badge); margin-top:12px; font-weight:700; }
+    details { margin-top:12px; } summary { cursor:pointer; font-weight:700; }
+    code { background:var(--c1); padding:1px 6px; border-radius:4px; }
+  </style>
+</head>
+<body>
+  <div class="hdr"><img src="__ROOT_PATH__/mubec-horizontal-branco.svg" alt="MUBEC"><h1>Excluir OPs por situação</h1></div>
+  <div class="wrap">
+    <div class="card">
+      <h2>Quais situações excluir?</h2>
+      <p class="sub">As OPs nessa situação serão <b>apagadas</b> do PCP, com seus eventos, datas e vínculos. Nada acontece até você clicar em <b>Excluir</b>. Antes de apagar, o PCP guarda uma cópia e você pode <b>Restaurar</b> em seguida.</p>
+      <label class="chk"><input type="checkbox" class="st" value="Em Laminação" checked> Em Laminação</label>
+      <div class="linha"><button id="sim" class="p">Simular</button></div>
+    </div>
+    <div id="res"></div>
+  </div>
+<script>
+const BASE = '__ROOT_PATH__';
+let SIMULADO = null;
+const $ = id => document.getElementById(id);
+const n = v => Number(v || 0).toLocaleString('pt-BR');
+const esc = t => String(t ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const escolhidos = () => Array.from(document.querySelectorAll('.st:checked')).map(x => x.value);
+
+async function chamar(url, corpo) {
+  const r = await fetch(BASE + url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(corpo) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || ('Erro ' + r.status));
+  return j;
+}
+
+function mostrar(r) {
+  let h = '<div class="card"><h2>' + (r.aplicado ? 'Resultado (aplicado)' : 'Simulação — nada foi apagado ainda') + '</h2><div class="grade">' +
+    '<div class="kpi"><div class="num">' + n(r.total) + '</div><b>OPs serão excluídas</b></div>' +
+    '<div class="kpi"><div class="num">' + n(r.com_pedido) + '</div><b>têm pedido vinculado</b></div></div>';
+  if (r.aplicado) {
+    h += '<div class="ok">Pronto: ' + n(r.excluidas) + ' OPs excluídas (lote <code>' + esc(r.tag) + '</code>). Uma cópia ficou guardada.</div>' +
+         '<div class="linha"><button id="des">Restaurar estas OPs</button></div>';
+  } else {
+    h += '<details><summary>Ver as OPs (' + n(Math.min(r.total, r.lista.length)) + ')</summary><table><thead><tr><th>OP</th><th>Item</th><th>Qtd</th><th>Pedidos</th></tr></thead><tbody>' +
+         r.lista.map(x => '<tr><td>' + x.op + '</td><td>' + esc(x.item) + '</td><td>' + n(x.quantidade) + '</td><td>' + esc((x.pedidos || []).join(', ') || '—') + '</td></tr>').join('') + '</tbody></table></details>' +
+         '<div class="linha"><button id="apl" class="p"' + (r.total ? '' : ' disabled') + '>Excluir</button></div>';
+  }
+  $('res').innerHTML = h + '</div>';
+  if ($('apl')) $('apl').onclick = aplicar;
+  if ($('des')) $('des').onclick = desfazer;
+}
+
+$('sim').onclick = async () => {
+  const st = escolhidos();
+  if (!st.length) { $('res').innerHTML = '<div class="aviso">Marque ao menos uma situação.</div>'; return; }
+  $('sim').disabled = true; $('res').innerHTML = '<p class="sub">Simulando…</p>';
+  try { SIMULADO = await chamar('/api/ops/excluir-por-status', { status: st }); mostrar(SIMULADO); }
+  catch (e) { $('res').innerHTML = '<div class="aviso">' + esc(e.message) + '</div>'; }
+  $('sim').disabled = false;
+};
+
+async function aplicar() {
+  if (!confirm('Excluir ' + SIMULADO.total + ' OPs?
+
+Uma cópia fica guardada e dá para restaurar.')) return;
+  $('apl').disabled = true;
+  try { mostrar(await chamar('/api/ops/excluir-por-status', { status: escolhidos(), tag: SIMULADO.tag, aplicar: true })); }
+  catch (er) { $('res').insertAdjacentHTML('beforeend', '<div class="aviso">' + esc(er.message) + '</div>'); $('apl').disabled = false; }
+}
+
+async function desfazer() {
+  if (!confirm('Restaurar as OPs do lote ' + SIMULADO.tag + '?')) return;
+  try { const r = await chamar('/api/ops/excluir-por-status/restaurar', { tag: SIMULADO.tag });
+    $('res').innerHTML = '<div class="card"><div class="ok">OPs restauradas: ' + n(r.ops_restauradas) + '.</div></div>'; }
   catch (e) { $('res').insertAdjacentHTML('beforeend', '<div class="aviso">' + esc(e.message) + '</div>'); }
 }
 </script>
