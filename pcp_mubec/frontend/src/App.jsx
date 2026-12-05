@@ -1478,6 +1478,7 @@ function TabOPs() {
   const [detalhe, setDetalhe] = useState(null);
   const [datasEtapa, setDatasEtapa] = useState({});
   const [destinos, setDestinos] = useState([]);
+  const [pedidosOP, setPedidosOP] = useState(null);
   const [loadingDetalhe, setLoadingDetalhe] = useState(false);
   const [filtro, setFiltro] = useState('');
   const [filtroStatus, setFiltroStatus] = useState('');
@@ -1517,8 +1518,12 @@ function TabOPs() {
     setSelected(op);
     setDetalhe(null);
     setDestinos([]);
+    setPedidosOP(null);
     setLoadingDetalhe(true);
     carregarDatasEtapa(op.op_id);
+    api(`/api/ops/${op.op_id}/pedidos`)
+      .then(r => setPedidosOP(r.pedidos || []))
+      .catch(() => setPedidosOP([]));
     try {
       setDetalhe(await api(`/api/ops/${op.op_id}/status`));
       const d = await api(`/api/ops/${op.op_id}/destinos`);
@@ -1528,7 +1533,7 @@ function TabOPs() {
     finally { setLoadingDetalhe(false); }
   };
 
-  const fecharDetalhe = () => { setSelected(null); setDetalhe(null); setDestinos([]); };
+  const fecharDetalhe = () => { setSelected(null); setDetalhe(null); setDestinos([]); setPedidosOP(null); };
 
   const excluirOP = async () => {
     if (!selected) return;
@@ -1645,6 +1650,34 @@ function TabOPs() {
               <div><strong>Criação:</strong> {fmtData(selected.data_criacao)}</div>
               <div><strong>Origem:</strong> {selected.origem}</div>
               <div><strong>Status:</strong> <OpStatusBadge status={selected.status_geral} /></div>
+            </div>
+
+            <div style={{ marginBottom: 16, fontSize: 13 }}>
+              <h4 style={{ margin: '0 0 6px' }}>Pedido vinculado</h4>
+              {pedidosOP === null ? <span style={{ color: '#717C7D' }}>Carregando...</span>
+                : pedidosOP.length === 0 ? <span style={{ color: '#717C7D' }}>Sem pedido vinculado (OP para estoque).</span>
+                : (
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ background: '#000', color: '#fff', textAlign: 'left' }}>
+                        <th style={{ padding: '5px 8px' }}>Pedido</th>
+                        <th style={{ padding: '5px 8px' }}>Cliente</th>
+                        <th style={{ padding: '5px 8px', textAlign: 'right' }}>Qtd</th>
+                        <th style={{ padding: '5px 8px' }}>Entrega</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pedidosOP.map(p => (
+                        <tr key={p.pedido} style={{ borderBottom: '1px solid #E3E6E6' }}>
+                          <td style={{ padding: '5px 8px', fontWeight: 700 }}>{p.pedido}</td>
+                          <td style={{ padding: '5px 8px' }}>{p.cliente || (p.na_carteira ? '—' : 'fora da carteira')}</td>
+                          <td style={{ padding: '5px 8px', textAlign: 'right' }}>{fmtNum(p.quantidade)}</td>
+                          <td style={{ padding: '5px 8px', fontWeight: 700 }}>{p.data_entrega ? fmtData(p.data_entrega) : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
             </div>
 
             {loadingDetalhe ? <p>Carregando detalhe...</p> : detalhe && (

@@ -24,6 +24,8 @@ from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_CENTER
 
+from pcp.op_pedidos import entrega_da_op
+
 # ─── Paleta ──────────────────────────────────────────────────────────────────
 COR_HEADER_BG   = colors.HexColor("#1e293b")
 COR_HEADER_TEXT = colors.white
@@ -46,6 +48,7 @@ ABREV = {
 # Larguras fixas
 LRG_QTD  = 20 * mm
 LRG_DATA = 26 * mm
+LRG_ENTREGA = 26 * mm
 LRG_PROC = 20 * mm
 LRG_OP   = 22 * mm
 ROW_H    = 8 * mm
@@ -112,6 +115,7 @@ def _carregar_op(con, op_id: int) -> Optional[dict]:
         "roteiro":    _roteiro(con, item_cod, acabamento or ""),
         "concluidas": _etapas_concluidas(con, op_id_),
         "acabamento": acabamento or "",
+        "entrega":    entrega_da_op(con, op_id_),
     }
 
 
@@ -159,6 +163,7 @@ def _carregar_destino(con, op_id: int, item_codigo: int) -> Optional[dict]:
         "acabamento": acabamento or "",
         "quantidade_pedido": qtd_pedido,
         "quantidade_estoque": qtd_estoque,
+        "entrega": entrega_da_op(con, op_id),
     }
 
 
@@ -186,6 +191,7 @@ def _build_pdf(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: s
     s_qtd  = ParagraphStyle("qtd",  fontName="Helvetica-Bold",
                             fontSize=8, alignment=TA_CENTER)
     s_dt   = ParagraphStyle("dt",   fontName="Helvetica", fontSize=8, alignment=TA_CENTER)
+    s_dt_b = ParagraphStyle("dtb",  fontName="Helvetica-Bold", fontSize=8, alignment=TA_CENTER)
     s_ok   = ParagraphStyle("ok",   fontName="Helvetica-Bold",
                             fontSize=9, alignment=TA_CENTER, textColor=COR_OK)
     s_na   = ParagraphStyle("na",   fontName="Helvetica",
@@ -195,13 +201,14 @@ def _build_pdf(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: s
 
     n_proc = len(colunas_proc)
     largura_util = page_w - 2 * margin
-    largura_item = largura_util - LRG_QTD - LRG_DATA - LRG_PROC * n_proc - LRG_OP
+    largura_item = largura_util - LRG_QTD - LRG_DATA - LRG_ENTREGA - LRG_PROC * n_proc - LRG_OP
 
     # Cabeçalho da tabela
     cab = (
         [Paragraph("Quantidade", s_hdr),
          Paragraph("Nome do Item", s_hdr),
-         Paragraph("Data", s_hdr)]
+         Paragraph("Data", s_hdr),
+         Paragraph("Entrega<br/>do pedido", s_hdr)]
         + [Paragraph(ABREV.get(p, p), s_hdr) for p in colunas_proc]
         + [Paragraph("OP", s_hdr)]
     )
@@ -211,6 +218,7 @@ def _build_pdf(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: s
     for linha in linhas_dados:
         qtd, nome, data_str, celulas_proc_raw, op_id = linha[:5]
         qtd_pedido, qtd_estoque = (linha[5:7] + (None, None))[:2]
+        entrega = linha[7] if len(linha) > 7 else None
         cells_proc = []
         for estado in celulas_proc_raw:
             if estado == "concluida":
@@ -233,9 +241,10 @@ def _build_pdf(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: s
             Paragraph(qtd_html, s_qtd),
             Paragraph(str(nome), s_item),
             Paragraph(data_str, s_dt),
+            Paragraph(_fmt_data(entrega) or "—", s_dt_b),
         ] + cells_proc + [Paragraph(str(op_id), s_op)])
 
-    col_widths = [LRG_QTD, largura_item, LRG_DATA] + [LRG_PROC] * n_proc + [LRG_OP]
+    col_widths = [LRG_QTD, largura_item, LRG_DATA, LRG_ENTREGA] + [LRG_PROC] * n_proc + [LRG_OP]
 
     estilo = [
         ("BACKGROUND",   (0, 0), (-1, 0), COR_HEADER_BG),
@@ -298,7 +307,8 @@ def gerar_folha_principal(con, op_ids: List[int], data_ref: date = None) -> byte
             else:
                 celulas.append("na")
         linhas.append((op["quantidade"], op["descricao"],
-                       _fmt_data(op["data_laminacao"]), celulas, op["op_id"]))
+                       _fmt_data(op["data_laminacao"]), celulas, op["op_id"],
+                       None, None, op.get("entrega")))
     return _build_pdf(linhas, COLUNAS_PRINCIPAL, data_ref)
 
 
@@ -494,7 +504,8 @@ def gerar_folha_processo(con, processos, data_ref: date = None,
         if not relevante:
             continue
         linhas.append((op["quantidade"], op["descricao"], _fmt_data(data_retorno), celulas,
-                       op["op_id"], op.get("quantidade_pedido"), op.get("quantidade_estoque")))
+                       op["op_id"], op.get("quantidade_pedido"), op.get("quantidade_estoque"),
+                       op.get("entrega")))
 
     titulo = f"FOLHA DE {' / '.join(p.upper() for p in processos)}"
     return _build_pdf(linhas, processos, data_ref, titulo=titulo)
@@ -537,7 +548,7 @@ def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: 
         ws.cell(row=2, column=1, value=_data_cabecalho(data_ref)).font = Font(size=10, color="64748B")
         linha_atual = 4
 
-    cabecalho = ["Quantidade", "Nome do Item", "Data"] + [ABREV.get(p, p) for p in colunas_proc] + ["OP"]
+    cabecalho = ["Quantidade", "Nome do Item", "Data", "Entrega do pedido"] + [ABREV.get(p, p) for p in colunas_proc] + ["OP"]
     for col, titulo_col in enumerate(cabecalho, 1):
         cell = ws.cell(row=linha_atual, column=col, value=titulo_col)
         cell.font = font_header
@@ -549,6 +560,7 @@ def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: 
     for i, linha_dados in enumerate(linhas_dados):
         qtd, nome, data_str, celulas_proc_raw, op_id = linha_dados[:5]
         qtd_pedido, qtd_estoque = (linha_dados[5:7] + (None, None))[:2]
+        entrega = linha_dados[7] if len(linha_dados) > 7 else None
         linha = linha_inicio_dados + i
 
         qtd_valor = qtd
@@ -564,8 +576,11 @@ def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: 
         cell_qtd.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         ws.cell(row=linha, column=2, value=nome)
         ws.cell(row=linha, column=3, value=data_str).alignment = align_center
+        cell_ent = ws.cell(row=linha, column=4, value=_fmt_data(entrega) or "—")
+        cell_ent.alignment = align_center
+        cell_ent.font = Font(bold=True, size=10)
 
-        col = 4
+        col = 5
         for estado in celulas_proc_raw:
             cell = ws.cell(row=linha, column=col)
             if estado == "concluida":
@@ -590,7 +605,7 @@ def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: 
                 ws.cell(row=linha, column=c).fill = PatternFill("solid", fgColor="F8FAFC")
 
     # Larguras de coluna
-    larguras = [12, 50, 14] + [10] * len(colunas_proc) + [10]
+    larguras = [12, 50, 14, 16] + [10] * len(colunas_proc) + [10]
     for col, largura in enumerate(larguras, 1):
         ws.column_dimensions[get_column_letter(col)].width = largura
 
@@ -618,7 +633,8 @@ def gerar_folha_principal_xlsx(con, op_ids: List[int], data_ref: date = None) ->
             else:
                 celulas.append("na")
         linhas.append((op["quantidade"], op["descricao"],
-                       _fmt_data(op["data_laminacao"]), celulas, op["op_id"]))
+                       _fmt_data(op["data_laminacao"]), celulas, op["op_id"],
+                       None, None, op.get("entrega")))
     return _build_xlsx(linhas, COLUNAS_PRINCIPAL, data_ref, titulo="FOLHA DE PRODUÇÃO")
 
 
@@ -654,7 +670,8 @@ def gerar_folha_processo_xlsx(con, processos, data_ref: date = None,
         if not relevante:
             continue
         linhas.append((op["quantidade"], op["descricao"], _fmt_data(data_retorno), celulas,
-                       op["op_id"], op.get("quantidade_pedido"), op.get("quantidade_estoque")))
+                       op["op_id"], op.get("quantidade_pedido"), op.get("quantidade_estoque"),
+                       op.get("entrega")))
 
     titulo = f"FOLHA DE {' / '.join(p.upper() for p in processos)}"
     return _build_xlsx(linhas, processos, data_ref, titulo=titulo)

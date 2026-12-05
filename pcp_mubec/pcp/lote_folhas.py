@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from pcp.production import roteiro_por_item, status_op
+from pcp.production import roteiro_por_item
 
 _ETAPAS_DE_FOLHA = {"Laminação", "Dobra"}
 _LIMITE_LISTA = 400
@@ -34,6 +34,27 @@ def _ultimo(con, op_id: int, etapa: str, destino: int | None = None):
             "SELECT sentido FROM eventos_etapa WHERE op_id=? AND etapa=? AND destino_item_codigo=? "
             "ORDER BY rowid DESC LIMIT 1", (op_id, etapa, destino)).fetchone()
     return row[0] if row else None
+
+
+def status_listagem(con, op_id: int) -> str:
+    """Mesmo status mostrado na aba 'Ordens de Prod.' (GET /api/ops): último evento
+    de cada etapa do roteiro; 'Em X' = etapa com evento ainda não concluído;
+    'Aguardando X' = primeira etapa sem evento."""
+    op = con.execute("SELECT item_codigo, acabamento FROM ordens_producao WHERE op_id=?", (op_id,)).fetchone()
+    if not op:
+        return ""
+    eventos = con.execute("SELECT etapa, sentido FROM eventos_etapa WHERE op_id=? ORDER BY rowid", (op_id,)).fetchall()
+    por_etapa = {e: s for e, s in eventos}
+    nomes = [e["etapa"] for e in roteiro_por_item(con, op[0], op[1] or "")]
+    if not eventos:
+        return "Não iniciada"
+    if all(por_etapa.get(n) == "concluido" for n in nomes):
+        return "Concluída"
+    em_andamento = next((n for n in nomes if por_etapa.get(n) not in (None, "concluido")), None)
+    if em_andamento:
+        return f"Em {em_andamento}"
+    prox = next((n for n in nomes if n not in por_etapa), None)
+    return f"Aguardando {prox}" if prox else "Em produção"
 
 
 def _etapa_atual(status_geral: str) -> str | None:
@@ -98,7 +119,7 @@ def processar(con, plano: dict, aplicar: bool = False) -> dict:
             if corte is not None and oid > corte:
                 poupadas_novas.append(oid)
                 continue
-            st = status_op(con, oid)["status_geral"]
+            st = status_listagem(con, oid)
             if st == "Concluída":
                 ja_concluidas += 1
                 continue
@@ -159,3 +180,53 @@ def desfazer(con, tag: str) -> dict:
     n = con.execute("DELETE FROM eventos_etapa WHERE foto_ref=?", (tag,)).rowcount
     con.commit()
     return {"tag": tag, "eventos_removidos": n}
+
+
+# ───────────────────────── finalizar por status ─────────────────────────
+
+STATUS_FINALIZAVEIS = ("Em Zincagem", "Em Bicro", "Aguardando Zincagem")
+
+
+def finalizar_por_status(con, status: list[str], data: str | None = None,
+                         tag: str | None = None, aplicar: bool = False) -> dict:
+    """Conclui todas as etapas pendentes das OPs cujo status (o da aba Ordens de Prod.)
+    está em `status`. Só entram eventos novos marcados com a tag (desfazível)."""
+    status = [s.strip() for s in status if s and s.strip()]
+    if not status:
+        raise ValueError("Informe ao menos um status.")
+    data = data or date.today().isoformat()
+    tag = tag or f"lote-finalizar-{data}"
+    if not tag.startswith("lote-"):
+        tag = "lote-" + tag
+
+    desc = {r[0]: r[1] for r in con.execute(
+        "SELECT op.op_id, i.descricao FROM ordens_producao op LEFT JOIN itens i ON i.codigo=op.item_codigo")}
+    alvo = []
+    for (oid,) in con.execute("SELECT op_id FROM ordens_producao ORDER BY op_id").fetchall():
+        st = status_listagem(con, oid)
+        if st in status:
+            alvo.append({"op": oid, "item": desc.get(oid), "status": st})
+
+    por_status: dict[str, int] = {}
+    for x in alvo:
+        por_status[x["status"]] = por_status.get(x["status"], 0) + 1
+    resp = {"aplicado": False, "tag": tag, "data": data, "total": len(alvo),
+            "por_status": por_status, "lista": alvo[:_LIMITE_LISTA]}
+    if not aplicar:
+        return resp
+
+    if con.execute("SELECT 1 FROM eventos_etapa WHERE foto_ref=? LIMIT 1", (tag,)).fetchone():
+        raise ValueError(f"O lote '{tag}' já foi aplicado. Desfaça-o antes de aplicar de novo.")
+    criados = 0
+    try:
+        for x in alvo:
+            for etapa, dest in _eventos_para_encerrar(con, x["op"]):
+                con.execute("INSERT INTO eventos_etapa (op_id, etapa, sentido, data, origem, foto_ref, destino_item_codigo) "
+                            "VALUES (?,?,?,?,?,?,?)", (x["op"], etapa, "concluido", data, "manual", tag, dest))
+                criados += 1
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    resp.update(aplicado=True, eventos_criados=criados)
+    return resp
