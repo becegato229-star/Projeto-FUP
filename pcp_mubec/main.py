@@ -2854,6 +2854,171 @@ async def serve_index():
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+# LOTE: atualizar OPs a partir das folhas de produção (fotos conferidas no chão)
+# ══════════════════════════════════════════════════════════════════════════════
+
+@app.post("/api/ops/lote-folhas")
+async def ops_lote_folhas(payload: dict):
+    """Simula (aplicar=false) ou aplica um plano de atualização em lote. Só entram
+    eventos novos, marcados com a tag do lote — dá para desfazer."""
+    from pcp.lote_folhas import processar
+    con = connect()
+    try:
+        return processar(con, payload, aplicar=bool(payload.get("aplicar")))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        con.close()
+
+
+@app.post("/api/ops/lote-folhas/desfazer")
+async def ops_lote_folhas_desfazer(payload: dict):
+    from pcp.lote_folhas import desfazer
+    con = connect()
+    try:
+        return desfazer(con, payload.get("tag", ""))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        con.close()
+
+
+@app.get("/lote-folhas", response_class=HTMLResponse)
+async def lote_folhas_pagina(request: Request):
+    return _pagina_com_base(request, """<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Atualizar OPs pelas folhas — MUBEC</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;700;900&display=swap">
+  <link rel="icon" href="__ROOT_PATH__/mubec-forma-cor.svg">
+  <style>
+    :root { --preto:#000; --verde:#48D597; --verde-hover:#3BC487; --cinza:#717C7D; --texto2:#4D5556; --c1:#F4F5F5; --c2:#E3E6E6; --c3:#D9DCDC;
+            --alerta:#8A2C0D; --alerta-fundo:#FFE8D9; --r-card:0 18px 0 18px; --r-btn:0 10px 0 10px; --r-badge:0 6px 0 6px; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:"DM Sans",Arial,sans-serif; background:#fff; color:var(--preto); font-size:15px; }
+    .hdr { background:var(--preto); display:flex; align-items:center; gap:18px; padding:16px 28px; }
+    .hdr img { height:26px; }
+    .hdr h1 { font-size:15px; color:#fff; padding-left:18px; border-left:1px solid var(--cinza); }
+    .wrap { max-width:980px; margin:0 auto; padding:28px; }
+    h2 { font-size:22px; margin-bottom:6px; }
+    p.sub { color:var(--texto2); margin-bottom:18px; line-height:1.5; }
+    .card { border:1px solid var(--c3); border-radius:var(--r-card); padding:22px; margin-bottom:20px; }
+    .linha { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:12px; }
+    button { font-family:inherit; font-size:14px; font-weight:700; padding:9px 18px; border-radius:var(--r-btn); cursor:pointer; border:1px solid var(--preto); background:#fff; color:var(--preto); }
+    button.p { background:var(--verde); border-color:var(--verde); }
+    button.p:hover:not(:disabled) { background:var(--verde-hover); }
+    button:disabled { opacity:.45; cursor:default; }
+    label.chk { display:flex; gap:10px; align-items:flex-start; line-height:1.4; margin-top:14px; }
+    label.chk input { margin-top:3px; accent-color:var(--preto); }
+    .num { font-size:30px; font-weight:900; }
+    .grade { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin:14px 0; }
+    .kpi { background:var(--c1); border-radius:var(--r-btn); padding:14px; }
+    .kpi small { color:var(--texto2); display:block; margin-top:2px; }
+    table { width:100%; border-collapse:collapse; margin-top:10px; font-size:13px; }
+    th { background:var(--preto); color:#fff; text-align:left; padding:8px; }
+    td { padding:7px 8px; border-bottom:1px solid var(--c2); }
+    .aviso { background:var(--alerta-fundo); color:var(--alerta); padding:12px 14px; border-radius:var(--r-badge); margin-top:12px; line-height:1.4; }
+    .ok { background:#E3F7EE; color:#1E7A52; padding:12px 14px; border-radius:var(--r-badge); margin-top:12px; font-weight:700; }
+    details { margin-top:12px; } summary { cursor:pointer; font-weight:700; }
+    code { background:var(--c1); padding:1px 6px; border-radius:4px; }
+  </style>
+</head>
+<body>
+  <div class="hdr"><img src="__ROOT_PATH__/mubec-horizontal-branco.svg" alt="MUBEC"><h1>Atualizar OPs pelas folhas</h1></div>
+  <div class="wrap">
+    <div class="card">
+      <h2>1. Plano</h2>
+      <p class="sub">Escolha o arquivo do plano (.json) com as OPs lidas das folhas. Nada é gravado até você clicar em <b>Aplicar</b>.</p>
+      <input type="file" id="arq" accept=".json,application/json">
+      <label class="chk"><input type="checkbox" id="post"><span>Também encerrar as OPs fora das folhas que já passaram da laminação (em Zincagem, Bicro, Galvanização ou Finalização). <b>Desmarcado</b>, elas são mantidas, porque não aparecem numa folha de LAM/DOBRA.</span></label>
+      <div class="linha"><button id="sim" class="p" disabled>Simular</button><span id="nome" style="color:var(--texto2)"></span></div>
+    </div>
+    <div id="res"></div>
+  </div>
+<script>
+const BASE = '__ROOT_PATH__';
+let PLANO = null, SIMULADO = null;
+const $ = id => document.getElementById(id);
+const n = v => Number(v || 0).toLocaleString('pt-BR');
+const esc = t => String(t ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+$('arq').addEventListener('change', async e => {
+  const f = e.target.files[0]; PLANO = null; SIMULADO = null; $('res').innerHTML = '';
+  if (!f) { $('sim').disabled = true; return; }
+  try { PLANO = JSON.parse(await f.text()); $('nome').textContent = f.name + ' — ' + n((PLANO.nas_folhas||[]).length) + ' OPs nas folhas, ' + n((PLANO.lam_ok||[]).length) + ' com OK na LAM'; $('sim').disabled = false; }
+  catch (err) { $('nome').textContent = 'Arquivo inválido: ' + err.message; $('sim').disabled = true; }
+});
+
+async function chamar(url, corpo) {
+  const r = await fetch(BASE + url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(corpo) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || ('Erro ' + r.status));
+  return j;
+}
+const corpo = (aplicar) => Object.assign({}, PLANO, { incluir_posteriores: $('post').checked, aplicar });
+
+function tabela(lista, cols) {
+  if (!lista || !lista.length) return '';
+  return '<table><thead><tr>' + cols.map(c => '<th>' + c[1] + '</th>').join('') + '</tr></thead><tbody>' +
+    lista.map(x => '<tr>' + cols.map(c => '<td>' + esc(x[c[0]]) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+}
+const resumoStatus = o => Object.entries(o || {}).map(([k, v]) => esc(k) + ': <b>' + n(v) + '</b>').join(' · ') || '—';
+
+function mostrar(r) {
+  const e = r.encerrar, p = r.protegidas, a = r.atualizar;
+  let h = '<div class="card"><h2>' + (r.aplicado ? 'Resultado (aplicado)' : '2. Simulação — nada foi gravado ainda') + '</h2><div class="grade">' +
+    '<div class="kpi"><div class="num">' + n(a.lam_a_lancar) + '</div><b>OPs ganham Laminação concluída</b><small>' + n(a.lam_ja_feitas) + ' já estavam feitas</small></div>' +
+    '<div class="kpi"><div class="num">' + n(e.total) + '</div><b>OPs serão encerradas</b><small>fora das folhas</small></div>' +
+    '<div class="kpi"><div class="num">' + n(p.total) + '</div><b>OPs mantidas abertas</b><small>já passaram da laminação</small></div>' +
+    '<div class="kpi"><div class="num">' + n(r.poupadas_novas) + '</div><b>OPs novas poupadas</b><small>criadas depois das folhas</small></div></div>' +
+    '<p class="sub">Encerradas, por situação atual: ' + resumoStatus(e.por_status) + '</p>';
+  if (p.total) h += '<p class="sub">Mantidas abertas, por situação: ' + resumoStatus(p.por_status) + '</p>';
+  if (r.nao_encontradas && r.nao_encontradas.length) h += '<div class="aviso">OPs das folhas que não existem no PCP (' + r.nao_encontradas.length + '): ' + r.nao_encontradas.join(', ') + '</div>';
+  if (a.sem_laminacao_no_roteiro && a.sem_laminacao_no_roteiro.length) h += '<div class="aviso">Sem etapa de Laminação no roteiro (não alteradas): ' + a.sem_laminacao_no_roteiro.join(', ') + '</div>';
+  if (r.aplicado) {
+    h += '<div class="ok">Pronto: ' + n(r.eventos_criados) + ' registros criados (lote <code>' + esc(r.tag) + '</code>).</div>' +
+         '<div class="linha"><button id="des">Desfazer este lote</button></div>';
+  } else {
+    h += '<details><summary>Ver as ' + n(Math.min(e.total, e.lista.length)) + ' primeiras OPs que serão encerradas</summary>' +
+         tabela(e.lista, [['op','OP'],['item','Item'],['status','Situação hoje']]) + '</details>';
+    if (p.total) h += '<details><summary>Ver as OPs mantidas abertas</summary>' + tabela(p.lista, [['op','OP'],['item','Item'],['status','Situação hoje']]) + '</details>';
+    h += '<div class="linha"><button id="apl" class="p">Aplicar</button><span style="color:var(--texto2)">Só entram registros novos; dá para desfazer em seguida.</span></div>';
+  }
+  $('res').innerHTML = h + '</div>';
+  if ($('apl')) $('apl').onclick = aplicar;
+  if ($('des')) $('des').onclick = desfazer;
+}
+
+$('sim').onclick = async () => {
+  $('sim').disabled = true; $('res').innerHTML = '<p class="sub">Simulando…</p>';
+  try { SIMULADO = await chamar('/api/ops/lote-folhas', corpo(false)); mostrar(SIMULADO); }
+  catch (e) { $('res').innerHTML = '<div class="aviso">' + esc(e.message) + '</div>'; }
+  $('sim').disabled = false;
+};
+
+async function aplicar() {
+  const e = SIMULADO.encerrar.total, a = SIMULADO.atualizar.lam_a_lancar;
+  if (!confirm('Confirma?\\n\\n• ' + a + ' OPs ganham Laminação concluída\\n• ' + e + ' OPs serão encerradas (concluídas)\\n\\nDá para desfazer depois.')) return;
+  $('apl').disabled = true;
+  try { mostrar(await chamar('/api/ops/lote-folhas', corpo(true))); }
+  catch (er) { $('res').insertAdjacentHTML('beforeend', '<div class="aviso">' + esc(er.message) + '</div>'); $('apl').disabled = false; }
+}
+
+async function desfazer() {
+  if (!confirm('Desfazer o lote ' + SIMULADO.tag + '? Os registros criados por ele serão removidos.')) return;
+  try { const r = await chamar('/api/ops/lote-folhas/desfazer', { tag: SIMULADO.tag });
+    $('res').innerHTML = '<div class="card"><div class="ok">Lote desfeito: ' + n(r.eventos_removidos) + ' registros removidos.</div></div>'; }
+  catch (e) { $('res').insertAdjacentHTML('beforeend', '<div class="aviso">' + esc(e.message) + '</div>'); }
+}
+</script>
+</body>
+</html>""")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 # RELATÓRIO: VENDAS SEMANAIS GE X 3000
 # ══════════════════════════════════════════════════════════════════════════════
 
