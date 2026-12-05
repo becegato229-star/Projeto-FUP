@@ -3143,9 +3143,7 @@ $('sim').onclick = async () => {
 };
 
 async function aplicar() {
-  if (!confirm('Excluir ' + SIMULADO.total + ' OPs?
-
-Uma cópia fica guardada e dá para restaurar.')) return;
+  if (!confirm('Excluir ' + SIMULADO.total + ' OPs?\\n\\nUma cópia fica guardada e dá para restaurar.')) return;
   $('apl').disabled = true;
   try { mostrar(await chamar('/api/ops/excluir-por-status', { status: escolhidos(), tag: SIMULADO.tag, aplicar: true })); }
   catch (er) { $('res').insertAdjacentHTML('beforeend', '<div class="aviso">' + esc(er.message) + '</div>'); $('apl').disabled = false; }
