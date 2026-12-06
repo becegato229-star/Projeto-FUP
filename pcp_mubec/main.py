@@ -2365,6 +2365,7 @@ async def excluir_op_endpoint(op_id: int):
         con.execute("DELETE FROM op_datas_etapa WHERE op_id=?", (op_id,))
         con.execute("DELETE FROM op_destinos WHERE op_id=?", (op_id,))
         con.execute("DELETE FROM op_pedidos WHERE op_id=?", (op_id,))
+        con.execute("DELETE FROM op_maquinas WHERE op_id=?", (op_id,))
         con.execute("DELETE FROM ordens_producao WHERE op_id=?", (op_id,))
         con.commit()
     finally:
@@ -2921,6 +2922,90 @@ async def ops_excluir_restaurar(payload: dict):
         return restaurar_exclusao(con, payload.get("tag", ""))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        con.close()
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MÁQUINAS: trefila → cortadoras → laminadoras (vínculo feito ao imprimir a folha)
+# ══════════════════════════════════════════════════════════════════════════════
+
+@app.get("/api/maquinas")
+async def maquinas_listar():
+    from pcp import maquinas as mq
+    con = connect()
+    try:
+        return mq.listar(con)
+    finally:
+        con.close()
+
+
+@app.post("/api/maquinas")
+async def maquinas_criar(payload: dict):
+    from pcp import maquinas as mq
+    con = connect()
+    try:
+        return mq.criar(con, payload.get("tipo", ""), payload.get("nome", ""))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        con.close()
+
+
+@app.put("/api/maquinas/{maquina_id}")
+async def maquinas_atualizar(maquina_id: int, payload: dict):
+    from pcp import maquinas as mq
+    con = connect()
+    try:
+        mq.atualizar(con, maquina_id, payload.get("nome"), payload.get("ativa"))
+        return {"sucesso": True}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        con.close()
+
+
+@app.get("/api/maquinas/painel")
+async def maquinas_painel():
+    from pcp import maquinas as mq
+    con = connect()
+    try:
+        return mq.painel(con)
+    finally:
+        con.close()
+
+
+@app.post("/api/maquinas/sugestao")
+async def maquinas_sugestao(payload: dict):
+    """Sugestão equilibrada de cortadora/laminadora para as OPs informadas."""
+    from pcp import maquinas as mq
+    ids = [int(x) for x in payload.get("op_ids", [])]
+    con = connect()
+    try:
+        return {"maquinas": mq.listar(con, True), "carga": {str(k): v for k, v in mq._carga(con).items()},
+                "sugestao": {str(k): v for k, v in mq.sugerir(con, ids).items()}}
+    finally:
+        con.close()
+
+
+@app.post("/api/maquinas/atribuir")
+async def maquinas_atribuir(payload: dict):
+    from pcp import maquinas as mq
+    con = connect()
+    try:
+        return mq.atribuir(con, payload.get("atribuicoes", []))
+    except (ValueError, KeyError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        con.close()
+
+
+@app.get("/api/ops/{op_id}/maquinas")
+async def op_maquinas_endpoint(op_id: int):
+    from pcp import maquinas as mq
+    con = connect()
+    try:
+        return {"op_id": op_id, "maquinas": mq.vinculos_da_op(con, op_id)}
     finally:
         con.close()
 

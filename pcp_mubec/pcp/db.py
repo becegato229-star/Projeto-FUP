@@ -33,4 +33,6 @@ def create_schema(con):
         for coluna, tipo in colunas.items():
             if coluna not in existentes:
                 con.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
+    from pcp.maquinas import garantir_maquinas
+    garantir_maquinas(con)
     con.commit()

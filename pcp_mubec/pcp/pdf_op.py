@@ -520,7 +520,8 @@ def gerar_folha_pdf(con, op_ids: List[int], data_ref: date = None) -> bytes:
 
 # ─── Construção de Excel genérico ────────────────────────────────────────────
 
-def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: str = "") -> bytes:
+def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: str = "",
+                com_maquinas: bool = False) -> bytes:
     """
     Recebe linhas já montadas (cada linha = [qtd, nome, data, ...celulas_proc, op_id])
     e gera um .xlsx equivalente à folha em papel.
@@ -548,7 +549,8 @@ def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: 
         ws.cell(row=2, column=1, value=_data_cabecalho(data_ref)).font = Font(size=10, color="64748B")
         linha_atual = 4
 
-    cabecalho = ["Quantidade", "Nome do Item", "Data", "Entrega do pedido"] + [ABREV.get(p, p) for p in colunas_proc] + ["OP"]
+    cabecalho = (["Quantidade", "Nome do Item", "Data", "Entrega do pedido"]
+                 + (["Trefila", "Cortadora", "Laminadora"] if com_maquinas else [])) + [ABREV.get(p, p) for p in colunas_proc] + ["OP"]
     for col, titulo_col in enumerate(cabecalho, 1):
         cell = ws.cell(row=linha_atual, column=col, value=titulo_col)
         cell.font = font_header
@@ -561,6 +563,7 @@ def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: 
         qtd, nome, data_str, celulas_proc_raw, op_id = linha_dados[:5]
         qtd_pedido, qtd_estoque = (linha_dados[5:7] + (None, None))[:2]
         entrega = linha_dados[7] if len(linha_dados) > 7 else None
+        maq = (linha_dados[8] if len(linha_dados) > 8 else None) or {}
         linha = linha_inicio_dados + i
 
         qtd_valor = qtd
@@ -581,6 +584,12 @@ def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: 
         cell_ent.font = Font(bold=True, size=10)
 
         col = 5
+        if com_maquinas:
+            for tipo in ("trefila", "cortadora", "laminadora"):
+                cm = ws.cell(row=linha, column=col, value=(maq.get(tipo) or {}).get("nome") or "—")
+                cm.alignment = align_center
+                cm.font = Font(bold=True, size=10)
+                col += 1
         for estado in celulas_proc_raw:
             cell = ws.cell(row=linha, column=col)
             if estado == "concluida":
@@ -605,7 +614,7 @@ def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: 
                 ws.cell(row=linha, column=c).fill = PatternFill("solid", fgColor="F8FAFC")
 
     # Larguras de coluna
-    larguras = [12, 50, 14, 16] + [10] * len(colunas_proc) + [10]
+    larguras = [12, 50, 14, 16] + ([14, 14, 14] if com_maquinas else []) + [10] * len(colunas_proc) + [10]
     for col, largura in enumerate(larguras, 1):
         ws.column_dimensions[get_column_letter(col)].width = largura
 
@@ -617,8 +626,10 @@ def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: 
 
 
 def gerar_folha_principal_xlsx(con, op_ids: List[int], data_ref: date = None) -> bytes:
-    """Versão Excel da folha principal (LAM + DOBRA)."""
+    """Versão Excel da folha principal (LAM + DOBRA), com as máquinas vinculadas à OP."""
+    from pcp.maquinas import vinculos_de_varias
     data_ref = data_ref or date.today()
+    vinculos = vinculos_de_varias(con, list(op_ids))
     linhas = []
     for op_id in op_ids:
         op = _carregar_op(con, op_id)
@@ -634,8 +645,8 @@ def gerar_folha_principal_xlsx(con, op_ids: List[int], data_ref: date = None) ->
                 celulas.append("na")
         linhas.append((op["quantidade"], op["descricao"],
                        _fmt_data(op["data_laminacao"]), celulas, op["op_id"],
-                       None, None, op.get("entrega")))
-    return _build_xlsx(linhas, COLUNAS_PRINCIPAL, data_ref, titulo="FOLHA DE PRODUÇÃO")
+                       None, None, op.get("entrega"), vinculos.get(op["op_id"], {})))
+    return _build_xlsx(linhas, COLUNAS_PRINCIPAL, data_ref, titulo="FOLHA DE PRODUÇÃO", com_maquinas=True)
 
 
 def gerar_folha_processo_xlsx(con, processos, data_ref: date = None,

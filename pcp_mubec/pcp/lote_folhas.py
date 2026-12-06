@@ -234,7 +234,7 @@ def finalizar_por_status(con, status: list[str], data: str | None = None,
 
 # ───────────────────────── excluir por status (com cópia para restaurar) ─────────────────────────
 
-_TABELAS_OP = ("ordens_producao", "eventos_etapa", "op_datas_etapa", "op_destinos", "op_pedidos")
+_TABELAS_OP = ("ordens_producao", "eventos_etapa", "op_datas_etapa", "op_destinos", "op_pedidos", "op_maquinas")
 
 
 def _linhas(con, tabela: str, ids: list[int]) -> list[dict]:
@@ -282,7 +282,7 @@ def excluir_por_status(con, status: list[str], tag: str | None = None, aplicar: 
         dados = {t: _linhas(con, t, ids) for t in _TABELAS_OP}
         con.execute("INSERT INTO lote_backup (tag, criado_em, dados) VALUES (?,?,?)",
                     (tag, datetime.now().isoformat(timespec="seconds"), json.dumps(dados, default=str)))
-        for t in ("eventos_etapa", "op_datas_etapa", "op_destinos", "op_pedidos", "ordens_producao"):
+        for t in ("eventos_etapa", "op_datas_etapa", "op_destinos", "op_pedidos", "op_maquinas", "ordens_producao"):
             for i in range(0, len(ids), 500):
                 lote = ids[i:i + 500]
                 con.execute(f"DELETE FROM {t} WHERE op_id IN ({','.join('?' * len(lote))})", lote)
@@ -314,7 +314,7 @@ def restaurar_exclusao(con, tag: str) -> dict:
         raise ValueError(f"OPs já existem de novo no PCP, nada foi restaurado: {conflito[:10]}")
     try:
         for t in _TABELAS_OP:
-            for l in dados[t]:
+            for l in dados.get(t, []):
                 cols = list(l.keys())
                 con.execute(f"INSERT INTO {t} ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
                             [l[c] for c in cols])

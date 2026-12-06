@@ -261,3 +261,24 @@ CREATE TABLE IF NOT EXISTS op_datas_etapa (
     PRIMARY KEY (op_id, etapa),
     FOREIGN KEY (op_id) REFERENCES ordens_producao(op_id)
 );
+
+-- Máquinas da produção: trefila (1) → cortadoras (4) → laminadoras (12).
+-- Toda matéria-prima passa pela trefila; a OP é vinculada às máquinas na hora de
+-- imprimir a folha do dia (não ao gerar a OP).
+CREATE TABLE IF NOT EXISTS maquinas (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo   TEXT NOT NULL,          -- 'trefila' | 'cortadora' | 'laminadora'
+    nome   TEXT NOT NULL,
+    ativa  INTEGER NOT NULL DEFAULT 1,
+    ordem  INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS op_maquinas (
+    op_id        INTEGER NOT NULL,
+    tipo         TEXT NOT NULL,
+    maquina_id   INTEGER NOT NULL,
+    atribuida_em TEXT,
+    PRIMARY KEY (op_id, tipo),
+    FOREIGN KEY (op_id) REFERENCES ordens_producao(op_id),
+    FOREIGN KEY (maquina_id) REFERENCES maquinas(id)
+);
