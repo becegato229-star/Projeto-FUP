@@ -152,9 +152,23 @@ def import_compras(con, path, sheet="Compras", wb=None):
     return {"linhas": len(rows), "novos_itens": 0}
 
 
+# Quem hospeda o PCP (o FlowLog) pode dizer que a Carteira vem da API do Mega: função
+# sem argumentos que devolve True. Então a planilha da Carteira não apaga a tabela.
+CARTEIRA_PELA_API = None
+
+
+def _carteira_pela_api() -> bool:
+    try:
+        return bool(CARTEIRA_PELA_API and CARTEIRA_PELA_API())
+    except Exception as e:
+        print(f"[import_feeds] não consegui ver a fonte da Carteira: {e}")
+        return False
+
+
 def import_all(con, path, wb=None):
     return {
-        "carteira": import_carteira(con, path, wb=wb),
+        "carteira": ({"linhas": 0, "novos_itens": 0, "ignorada": "a Carteira vem da API do Mega"}
+                     if _carteira_pela_api() else import_carteira(con, path, wb=wb)),
         "estoque": import_estoque(con, path, wb=wb),
         "compras": import_compras(con, path, wb=wb),
     }

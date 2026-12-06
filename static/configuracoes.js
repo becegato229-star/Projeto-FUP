@@ -247,6 +247,7 @@
   const GRUPOS_MEGA = [
     ['2a', 'Campos do pedido', 'situação, emissão, cliente, transportadora, vendedor, Estado, data de entrega, OE e cancelamento'],
     ['2b', 'NFs e faturamento', 'NFs do pedido e data de faturamento (a data "Entregue em" é digitada no detalhe do pedido)'],
+    ['pcp', 'Carteira do PCP', 'pedidos em aberto que o PCP usa para calcular a falta; atualiza às 06:00, 12:30 e 17:00 e a planilha da Carteira deixa de ser usada'],
     ['2c', 'Itens', 'itens do pedido e itens faturados (Dashboard) — adiado: só aparece se já estiver ligado']
   ];
   function htmlFontesMega(m) {
@@ -264,7 +265,7 @@
   async function mudarFonteMega(grupo, fonte) {
     const nome = (GRUPOS_MEGA.find((g) => g[0] === grupo) || [])[1];
     const ok = await FL.confirmar({ titulo: fonte === 'api' ? `Usar a API em "${nome}"?` : `Voltar "${nome}" para as planilhas?`, botao: fonte === 'api' ? 'Usar a API' : 'Voltar',
-      html: fonte === 'api' ? '<p>A API passa a mandar nesses campos e os pedidos já buscados são aplicados agora. As planilhas continuam sendo aceitas, mas só preenchem o que estiver vazio.</p>'
+      html: fonte === 'api' ? (grupo === 'pcp' ? '<p>A carteira do PCP é refeita agora com o que o Mega trouxe, e depois às 06:00, 12:30 e 17:00. A planilha da Carteira deixa de ser usada. Ordens de produção e vínculos com pedidos não mudam.</p>' : '<p>A API passa a mandar nesses campos e os pedidos já buscados são aplicados agora. As planilhas continuam sendo aceitas, mas só preenchem o que estiver vazio.</p>')
         : '<p>As planilhas voltam a mandar. Nada é apagado.</p>' });
     if (!ok) return;
     const r = await FL.api('PUT', '/api/v2/mega/fonte/' + grupo, { fonte }, { senha: true });

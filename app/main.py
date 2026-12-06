@@ -2726,6 +2726,16 @@ def _login_megaerp():
 _pcp_megaerp.CREDENCIAIS = _login_megaerp
 
 
+def _carteira_pcp_pela_api() -> bool:
+    from .megaerp_aplicar import api_manda
+    with Session(engine) as s:
+        return api_manda(s, "pcp")
+
+
+import pcp.import_feeds as _pcp_import_feeds  # noqa: E402
+_pcp_import_feeds.CARTEIRA_PELA_API = _carteira_pcp_pela_api
+
+
 # --- Senha do PCP ----------------------------------------------------
 # Conferida NO SERVIDOR: sem o cookie de acesso, nada em /pcp é entregue (nem
 # página nem dado). A senha é a "senha de tela" do PCP (Configurações, guardada

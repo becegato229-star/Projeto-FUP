@@ -36,13 +36,24 @@ class Cnpj(BaseModel):
 @router.put("/fonte/{grupo}", dependencies=[Depends(exigir_senha)])
 def mudar_fonte(grupo: str, corpo: Fonte, session: Session = Depends(get_session),
                 por: Optional[str] = Depends(usuario_atual)):
-    """Liga ou desliga a API como fonte de um grupo (2a, 2b ou 2c). Ao ligar, aplica na hora
+    """Liga ou desliga a API como fonte de um grupo (2a, 2b, 2c ou pcp = Carteira do PCP). Ao ligar, aplica na hora
     tudo o que já foi buscado. Desligar volta as planilhas a mandarem, sem perder nada."""
     if grupo not in ap.GRUPOS or corpo.fonte not in ("api", "planilha"):
         raise HTTPException(400, "Grupo ou fonte inválidos.")
     if corpo.fonte == "api" and grupo == "2a" and not ap.cnpj_da_empresa(session):
         raise HTTPException(409, "Informe antes o CNPJ da empresa (só números) para buscar nomes de cliente e vendedor.")
     ap.definir_fonte(session, grupo, corpo.fonte, por)
+    if grupo == "pcp":
+        aplicado = {}
+        if corpo.fonte == "api":
+            from . import pcp_carteira
+            try:
+                aplicado = pcp_carteira.reconstruir(session, forcar=True)
+            except Exception as e:      # sem Mega guardado ainda etc.: não liga
+                ap.definir_fonte(session, grupo, "planilha", por)
+                raise HTTPException(409, str(e))
+            pcp_carteira._guardar_ultima(session, dict(aplicado, ok=True, erro=None, por=por or "botão"))
+        return {"fontes": ap.fontes(session), "aplicado": {"pcp": aplicado}}
     aplicado = ap.aplicar_fontes(session) if corpo.fonte == "api" else {}
     return {"fontes": ap.fontes(session), "aplicado": aplicado}
 

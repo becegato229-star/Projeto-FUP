@@ -25,7 +25,7 @@ from sqlmodel import Session, select
 from .fuso import agora_brasil, hoje_brasil
 from .models import (Configuracao, ItemFaturado, MegaAgente, MegaPedido, NotaFiscalPedido, Pedido, PedidoItem)
 
-GRUPOS = ("2a", "2b", "2c")
+GRUPOS = ("2a", "2b", "2c", "pcp")
 AGENTE_VALIDADE_DIAS = 30
 SITUACAO_PLANILHA = {"A": "Aprovado", "B": "Bloqueado", "F": "Faturado total", "C": "Cancelado",
                      "R": "Faturado parcial", "P": "Aberto"}
@@ -54,7 +54,7 @@ def _salvar(session: Session, chave: str, valor: Optional[str], por: Optional[st
 
 
 def api_manda(session: Session, grupo: str) -> bool:
-    """True se o grupo (2a, 2b ou 2c) está com a API como fonte."""
+    """True se o grupo (2a, 2b, 2c ou pcp) está com a API como fonte."""
     return _cfg(session, f"mega_fonte_{grupo}") == "api"
 
 

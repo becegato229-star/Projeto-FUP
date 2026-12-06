@@ -453,6 +453,8 @@ async def loop_busca(engine):
                 dados = await asyncio.to_thread(rodada_do_horario, engine)
                 if dados is not None and not dados["ok"]:
                     espera = 300
+                from . import pcp_carteira
+                await asyncio.to_thread(pcp_carteira.rodada_do_horario, engine)
         except Exception:
             traceback.print_exc()
         await asyncio.sleep(espera)
@@ -521,6 +523,16 @@ def comparar(session: Session, limite: int = 300) -> dict:
     }
 
 
+def _pcp_ultima(session: Session):
+    from . import pcp_carteira
+    return pcp_carteira.ultima(session)
+
+
+def _pcp_proxima(agora) -> str:
+    from . import pcp_carteira
+    return pcp_carteira.proximo_slot(agora).strftime("%Y-%m-%dT%H:%M")
+
+
 def situacao(session: Session) -> dict:
     ultima = None
     bruto = _ler_cfg(session, _CHAVE_ULTIMA)
@@ -537,5 +549,6 @@ def situacao(session: Session) -> dict:
         "login_configurado": login_configurado(), "rodando": _estado["rodando"], "ultima": ultima,
         "proxima": proximo_slot(agora).strftime("%Y-%m-%dT%H:%M"),
         "guardados": len(session.exec(select(MegaPedido.numero_pedido)).all()),
+        "pcp_carteira": {"ultima": _pcp_ultima(session), "proxima": _pcp_proxima(agora)},
         "com_erro": len(com_erro), "erros": [{"pedido": m.numero_pedido, "erro": m.erro} for m in com_erro[:20]],
     }
