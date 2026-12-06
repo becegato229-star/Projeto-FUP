@@ -13,6 +13,7 @@ Só a `carteira` é tocada. Ordens de produção, vínculos OP↔pedido (`ordens
 Regras (as da Carteira de hoje):
   - entram pedidos Aprovado (A), Bloqueado (B) e Faturado parcial (R, como "Aprovado");
     Aberto (P) fica de fora, como a planilha faz;
+  - pedido Encerrado ou Cancelado no FlowLog (inclusive à mão) fica de fora;
   - item faturado (F) ou cancelado (C) sai; do item parcial vale o que falta faturar
     (quantidade − faturada);
   - data de entrega = a do item.
@@ -58,11 +59,15 @@ def _inteiro(texto) -> Optional[int]:
 def montar_linhas(session: Session) -> tuple:
     """(linhas para a `carteira`, {código do item: descrição}) a partir do Mega guardado."""
     nomes = {a.codigo: a.nome for a in session.exec(select(MegaAgente).where(MegaAgente.tipo == "cliente")).all() if a.nome}
-    do_pedido = {p.numero_pedido: p.nome_cliente for p in session.exec(select(Pedido)).all() if p.nome_cliente}
+    pedidos = session.exec(select(Pedido)).all()
+    do_pedido = {p.numero_pedido: p.nome_cliente for p in pedidos if p.nome_cliente}
+    # Pedido que o FlowLog já deu por Encerrado (saldo de faturado parcial abandonado) ou Cancelado
+    # não é demanda: a planilha da Carteira nunca os trazia.
+    fora = {p.numero_pedido for p in pedidos if p.status in ("Encerrado", "Cancelado") or p.cancelado}
     linhas, vistos = [], {}
     for m in session.exec(select(MegaPedido).where(MegaPedido.situacao.in_(list(SITUACAO_PCP)))).all():
         numero = _inteiro(m.numero_pedido)
-        if numero is None:
+        if numero is None or m.numero_pedido in fora:
             continue
         try:
             itens = json.loads(m.itens_json or "[]")
