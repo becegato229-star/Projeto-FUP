@@ -3,7 +3,8 @@
 Regras:
 - Conta dias úteis (seg–sex, sem feriados por enquanto).
 - Prazo da etapa = prazos_etapa do item, ou fallback prazos_padrao do acabamento.
-- data_inicio_sugerida da OP = data_entrega_mais_cedo − leadtime_total.
+- data_inicio_sugerida da OP = (entrega − 1 dia) recuada do leadtime_total em dias úteis
+  (começa o mais tarde possível: entrega 20/12 e prazo 2 dias → começa 17/12).
 - Cada etapa recebe data_inicio e data_fim no encadeamento.
 """
 from datetime import date, timedelta
@@ -36,6 +37,15 @@ def _subtrair_dias_uteis(base: date, dias: float) -> date:
         if _e_util(atual):
             contados += 1
     return atual
+
+
+def _inicio_na_hora(data_entrega: date, dias: float) -> date:
+    """Início o mais TARDE possível sem estourar a entrega (produção "na hora").
+
+    A produção precisa ficar pronta até 1 dia (corrido) antes da entrega; o início é
+    esse dia recuado pelos `dias` úteis de produção. Ex.: entrega 20/12, prazo de 2
+    dias → pronto até 19/12 → começa 17/12."""
+    return _subtrair_dias_uteis(data_entrega - timedelta(days=1), dias)
 
 
 def _prazo_etapa(con, item_codigo: int, etapa: str, acabamento: str) -> float:
@@ -84,8 +94,8 @@ def calcular_datas_op(
 
     total_dias = sum(e["dias"] for e in lista)
 
-    # +1 dia de buffer: produção termina 1 dia útil antes da entrega
-    data_inicio_op = _subtrair_dias_uteis(data_entrega, total_dias + 1)
+    # produção termina 1 dia antes da entrega e começa o mais tarde possível
+    data_inicio_op = _inicio_na_hora(data_entrega, total_dias)
 
     # Encadeia para frente
     cursor = data_inicio_op
@@ -124,7 +134,7 @@ def data_inicio_sugerida_op(con, item_codigo: int, acabamento: str, data_entrega
     total = lead_time_total(con, item_codigo, acabamento)
     if total == 0:
         return data_entrega
-    return _subtrair_dias_uteis(data_entrega, total + 1)
+    return _inicio_na_hora(data_entrega, total)
 
 
 def calcular_datas_op_por_inicio(

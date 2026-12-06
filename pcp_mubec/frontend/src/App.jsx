@@ -502,6 +502,39 @@ function TabCarteira() {
   );
 }
 
+// Início "na hora": a produção fica pronta até 1 dia (corrido) antes da entrega e
+// começa o mais tarde possível. Mesma regra de pcp/scheduling.py (_inicio_na_hora).
+// Ex.: entrega 20/12 e prazo de 2 dias → pronto até 19/12 → começa 17/12.
+function inicioSugerido(entregaStr, lead) {
+  if (!entregaStr) return '';
+  if (!lead) return entregaStr;
+  const d = new Date(entregaStr + 'T12:00:00');
+  d.setDate(d.getDate() - 1);
+  let restante = Math.max(1, Math.round(lead));
+  while (restante > 0) {
+    d.setDate(d.getDate() - 1);
+    const dow = d.getDay();
+    if (dow !== 0 && dow !== 6) restante--;
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+// Dia em que o item fica pronto: o dia seguinte ao último dia útil de trabalho.
+// Começando 17/12 (qui) com prazo de 2 dias, trabalha 17 e 18 e fica pronto em 19/12.
+function terminoTrabalho(inicioStr, lead) {
+  if (!inicioStr || !lead) return null;
+  const d = new Date(inicioStr + 'T12:00:00');
+  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+  let restante = Math.max(1, Math.round(lead)) - 1;
+  while (restante > 0) {
+    d.setDate(d.getDate() + 1);
+    const dow = d.getDay();
+    if (dow !== 0 && dow !== 6) restante--;
+  }
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
 // ─── Simulador de viabilidade ────────────────────────────────────────────────
 // Adiciona dias úteis a uma data (sem depender do backend)
 function addDiasUteis(dataStr, dias) {
@@ -520,7 +553,7 @@ function CelulaDataInicio({ row }) {
   const dataInicio = row.data_inicio_sugerida || '';
 
   const dataFimEstimada = dataInicio
-    ? addDiasUteis(dataInicio, (row.lead_time_dias || 0))
+    ? terminoTrabalho(dataInicio, (row.lead_time_dias || 0))
     : null;
 
   const prazoMaxTermino = row.data_entrega || null;
@@ -978,7 +1011,9 @@ function TabNecessidade({ tipoFiltro = null, endpoint = '/api/necessidade-liquid
             pedido:       p.pedido,
             quantidade:   p.quantidade,
             data_entrega: pedidosDatas[row.id]?.[i] || p.data_entrega,
-            data_inicio:  pedidosInicio[row.id]?.[i] || row.data_inicio_sugerida || null,
+            data_inicio:  pedidosInicio[row.id]?.[i]
+              || inicioSugerido(pedidosDatas[row.id]?.[i] || p.data_entrega, row.lead_time_dias)
+              || row.data_inicio_sugerida || null,
           });
         }
       });
@@ -995,7 +1030,8 @@ function TabNecessidade({ tipoFiltro = null, endpoint = '/api/necessidade-liquid
           item_codigo: row.item_codigo,
           quantidade,
           data_entrega: dataEntrega,
-          data_inicio: selecionadosPed[0]?.data_inicio || row.data_inicio_sugerida || null,
+          data_inicio: selecionadosPed.reduce((min, x) =>
+            x.data_inicio && (!min || x.data_inicio < min) ? x.data_inicio : min, null) || row.data_inicio_sugerida || null,
           pedidos: selecionadosPed.map(x => x.pedido),   // vincula a OP a todos os pedidos
         });
       } else {
@@ -1231,7 +1267,7 @@ function TabNecessidade({ tipoFiltro = null, endpoint = '/api/necessidade-liquid
                 // menos 1 dia antes da entrega — não basta a quantidade fechar.
                 const dataInicioRow = datasInicio[row.id] ?? (row.data_inicio_sugerida || '');
                 const dataFimEstimadaRow = dataInicioRow
-                  ? addDiasUteis(dataInicioRow, row.lead_time_dias || 0)
+                  ? terminoTrabalho(dataInicioRow, row.lead_time_dias || 0)
                   : null;
                 const atendeRow = isCart && dataFimEstimadaRow && row.data_entrega
                   ? dataFimEstimadaRow < row.data_entrega
@@ -1364,9 +1400,11 @@ function TabNecessidade({ tipoFiltro = null, endpoint = '/api/necessidade-liquid
                         </td>
                         <td>
                           {chkd && (() => {
-                            const dataInicioPed = pedidosInicio[row.id]?.[i] ?? (row.data_inicio_sugerida || '');
-                            const dataFimPed = dataInicioPed ? addDiasUteis(dataInicioPed, row.lead_time_dias || 0) : null;
-                            const atendePed = dataFimPed && p.data_entrega ? dataFimPed < p.data_entrega : null;
+                            // início sugerido a partir da entrega DESTE pedido (não do mais antigo do item)
+                            const entregaPed = pedidosDatas[row.id]?.[i] || p.data_entrega;
+                            const dataInicioPed = pedidosInicio[row.id]?.[i] ?? inicioSugerido(entregaPed, row.lead_time_dias);
+                            const dataFimPed = dataInicioPed ? terminoTrabalho(dataInicioPed, row.lead_time_dias || 0) : null;
+                            const atendePed = dataFimPed && entregaPed ? dataFimPed < entregaPed : null;
                             return (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                                 <input type="date"
