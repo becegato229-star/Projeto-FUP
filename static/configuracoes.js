@@ -61,6 +61,7 @@
     st.senhasTelas = (await FL.api('GET', '/api/v2/senha-tela', null, { silencioso: true })) || [];
     st.mega = await FL.api('GET', '/api/v2/megaerp', null, { senha: true, silencioso: true });
     st.canhotos = (await FL.api('GET', '/api/v2/canhotos', null, { silencioso: true })) || {};
+    st.megaApi = (await FL.api('GET', '/api/v2/mega', null, { silencioso: true })) || {};
     st.imp = imp || {};
     st.listas = listas || [];
     st.prazos = (prazos && prazos.prazos) || {};
@@ -69,6 +70,11 @@
     st.senhaDefinida = !!(senha && senha.definida);
     st.backups = backups || [];
     st.carregado = true;
+    if (st.aba === 'mega') await carregarComparacaoMega();
+  }
+
+  async function carregarComparacaoMega() {
+    st.megaComp = (await FL.api('GET', '/api/v2/mega/comparacao', null, { silencioso: true })) || null;
   }
 
   function ultimo(tipo) { return (st.imp[tipo] || [])[0] || null; }
@@ -96,6 +102,7 @@
       { id: 'importar', rotulo: 'Importar', qtd: comAviso.length || '', alerta: true },
       { id: 'listas', rotulo: 'Listas' },
       { id: 'prazos', rotulo: 'Prazos e feriados', qtd: mudados || '', alerta: true },
+      { id: 'mega', rotulo: 'API do Mega' },
       { id: 'backup', rotulo: 'Backup' }
     ];
     let corpo = '';
@@ -103,6 +110,7 @@
     else if (st.aba === 'importar') corpo = htmlImportar();
     else if (st.aba === 'listas') corpo = htmlListas();
     else if (st.aba === 'prazos') corpo = htmlPrazos();
+    else if (st.aba === 'mega') corpo = htmlMegaApi();
     else if (st.aba === 'backup') corpo = htmlBackup();
     else corpo = htmlTodos(comAviso);
     el.innerHTML = `
@@ -200,6 +208,49 @@
       <div class="cartao-mini" style="border-left:4px solid ${x.ok ? 'var(--verde)' : 'var(--alerta)'}"><b style="font-size:13px">${FL.dataHora(x.quando)} · ${esc(x.por || '—')}</b>
         <span style="font-size:14px">${x.ok ? `${FL.plural(x.arquivos, 'foto', 'fotos')} · ${FL.plural(x.ligados, 'NF ligada', 'NFs ligadas')} · ${x.novos} novas` : esc(x.erro || 'Erro')}</span></div></div>
       ${x.ok ? lista('NFs com mais de uma foto', x.qtd_repetidas, x.repetidas || []) + lista('NF não encontrada no FlowLog', x.qtd_nf_nao_encontrada, x.nf_nao_encontrada || []) + lista('Nome sem número de NF', x.qtd_sem_nf, x.sem_nf || []) : ''}`;
+  }
+
+  // ---------------- API do Mega (etapa 1: só compara, não muda nenhum pedido) ----------------
+  function htmlMegaApi() {
+    const m = st.megaApi || {}, x = m.ultima, c = st.megaComp;
+    const lista = (titulo, qtd, itens) => (qtd ? `<div style="display:flex;flex-direction:column;gap:6px"><span class="rotulo-secao">${esc(titulo)} (${qtd})</span>
+      <span style="font-size:13px;line-height:1.5">${itens.map(esc).join(', ')}${qtd > itens.length ? '…' : ''}</span></div>` : '');
+    const ultima = !x ? '<p style="margin:0;font-size:14px;color:var(--texto2)">Ainda não buscou.</p>'
+      : `<div class="cartao-mini" style="border-left:4px solid ${x.ok && !x.erros ? 'var(--verde)' : 'var(--alerta)'}"><b style="font-size:13px">${FL.dataHora(x.quando)} · ${esc(x.por || '—')} · ${x.segundos}s</b>
+        <span style="font-size:14px">${x.ok ? `${FL.plural(x.consultados, 'número consultado', 'números consultados')} · ${x.encontrados} encontrados · ${x.inexistentes} sem pedido${x.erros ? ' · ' + FL.plural(x.erros, 'erro', 'erros') : ''}` : esc(x.erro || 'Erro')}</span>
+        ${x.ok && x.erro ? `<span style="font-size:13px;color:var(--texto2)">${esc(x.erro)}</span>` : ''}</div>`;
+    const linhas = c ? c.diferencas.map((d) => `<tr><td><b>${esc(d.pedido)}</b><small>${esc(d.cliente || '')}</small></td>
+      <td>${d.diferencas.map((f) => `<div style="font-size:13px"><b>${esc(f.campo)}</b> · ${esc(f.texto)}</div>`).join('')}</td></tr>`).join('') : '';
+    const comparacao = !c ? '' : `<div style="display:flex;flex-direction:column;gap:10px"><span class="rotulo-secao">COMPARAÇÃO COM AS PLANILHAS</span>
+      <span style="font-size:14px">${FL.plural(c.conferidos, 'pedido conferido', 'pedidos conferidos')} · <b>${c.iguais} iguais</b> · <b>${c.com_diferenca} com diferença</b></span>
+      ${c.com_diferenca ? `<div class="fl-tabela-caixa alta"><table class="fl-tabela"><thead><tr><th>Pedido<small>cliente</small></th><th>O que não bate</th></tr></thead><tbody>${linhas}</tbody></table></div>` : ''}
+      ${lista('Só no Mega (não estão nas planilhas)', c.qtd_so_no_mega, c.so_no_mega)}
+      ${lista('Só nas planilhas (o Mega não trouxe, dentro da faixa buscada)', c.qtd_so_nas_planilhas, c.so_nas_planilhas)}</div>`;
+    const erros = (m.erros || []).length ? `<div style="display:flex;flex-direction:column;gap:6px"><span class="rotulo-secao">PEDIDOS COM ERRO NA CONSULTA (${m.com_erro}) · tenta de novo sozinho</span>
+      ${m.erros.map((e) => `<span style="font-size:13px"><b>${esc(e.pedido)}</b> · ${esc(e.erro)}</span>`).join('')}</div>` : '';
+    return `<div class="fl-tab-painel" style="display:flex;flex-direction:column;gap:16px">
+      <p style="margin:0;font-size:14px;line-height:1.5">Etapa de teste: o FlowLog busca os pedidos direto no MegaERP e <b>só compara</b> com as planilhas. Nenhum pedido é mudado.
+        Busca às 06:00 (50 números à frente) e de 30 em 30 min (10 à frente, mais uns 40 pedidos em aberto). Próxima: ${FL.dataHora(m.proxima)}.</p>
+      ${m.login_configurado ? '' : '<p class="aviso">Login do MegaERP não configurado (aba Backup › Login do MegaERP).</p>'}
+      <span style="font-size:13px;color:var(--texto2)">${FL.plural(m.guardados || 0, 'pedido guardado', 'pedidos guardados')} da API</span>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <button type="button" class="btn grande" data-op="mega-buscar" ${m.login_configurado && !m.rodando ? '' : 'disabled'}>${m.rodando ? 'Buscando…' : 'Buscar agora'}</button>
+        <div class="campo" style="width:120px"><label for="megaDe">De (nº)</label><input id="megaDe" inputmode="numeric" placeholder="opcional"></div>
+        <div class="campo" style="width:120px"><label for="megaAte">Até (nº)</label><input id="megaAte" inputmode="numeric" placeholder="opcional"></div>
+      </div>
+      <span style="font-size:12px;color:var(--texto2)">Sem números: busca normal. Com "De" e "Até": consulta essa faixa (no máximo 300) — serve para trazer pedidos mais antigos e comparar.</span>
+      <div style="display:flex;flex-direction:column;gap:10px"><span class="rotulo-secao">ÚLTIMA BUSCA</span>${ultima}</div>
+      ${erros}${comparacao}</div>`;
+  }
+
+  async function buscarMega() {
+    const de = Number((el.querySelector('#megaDe') || {}).value || 0), ate = Number((el.querySelector('#megaAte') || {}).value || 0);
+    if ((de || ate) && !(de && ate && de <= ate)) { FL.toast('Preencha os dois números da faixa (De menor ou igual a Até).', { erro: true }); return; }
+    FL.toast('Buscando no MegaERP… pode levar alguns minutos.');
+    const r = await FL.api('POST', '/api/v2/mega/buscar', de ? { de, ate } : {}, { senha: true });
+    if (!r) return;
+    FL.toast(r.ok ? `${FL.plural(r.consultados, 'número consultado', 'números consultados')} · ${r.encontrados} encontrados.` : r.erro, r.ok ? {} : { erro: true });
+    await carregar(); desenhar();
   }
 
   async function sincronizarCanhotos() {
@@ -464,7 +515,7 @@
     el.addEventListener('click', async (e) => {
       const t = e.target.closest('button, a');
       if (!t) return;
-      if (t.dataset.aba) { st.aba = t.dataset.aba; desenhar(); return; }
+      if (t.dataset.aba) { st.aba = t.dataset.aba; desenhar(); if (st.aba === 'mega') { await carregar(); desenhar(); } return; }
       if (t.dataset.ir) { const [aba, tipo] = t.dataset.ir.split(':'); st.aba = aba; if (tipo) st.tipoSel = tipo; desenhar(); return; }
       if (t.dataset.tipo) { st.tipoSel = t.dataset.tipo; desenhar(); return; }
       if (t.dataset.lista) { st.listaSel = t.dataset.lista; desenhar(); return; }
@@ -484,6 +535,7 @@
       if (op === 'novo-feriado') return novoFeriado();
       if (op === 'remover-feriado') return removerFeriado(t.dataset.id);
       if (op === 'baixar') return baixarBackup();
+      if (op === 'mega-buscar') return buscarMega();
       if (op === 'salvar-mega') return salvarMega();
       if (op === 'testar-mega') return testarMega();
       if (op === 'definir-senha') { if (await FL.definirSenha()) { await carregar(); desenhar(); } return; }

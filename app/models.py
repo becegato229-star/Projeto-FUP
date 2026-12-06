@@ -627,3 +627,24 @@ class CanhotoArquivo(SQLModel, table=True):
     modificado_em: Optional[datetime] = None
     visto_em: Optional[datetime] = None
     removido_em: Optional[datetime] = None
+
+
+class MegaPedido(SQLModel, table=True):
+    """v2 (04/12) — Etapa 1 da API do MegaERP (modo comparação). Guarda o que a
+    API respondeu para cada pedido; NÃO altera a tabela `pedido`. Só serve
+    para comparar com as planilhas. Se a consulta falha, os dados bons da
+    última vez ficam e só `erro` é preenchido (nunca se apaga o último dado bom)."""
+    numero_pedido: str = Field(primary_key=True)
+    situacao: Optional[str] = None           # A / B / F / C do Mega
+    data_emissao: Optional[date] = None
+    cod_cliente: Optional[str] = None
+    cod_transportadora: Optional[str] = None
+    cod_representante: Optional[str] = None
+    data_entrega: Optional[date] = None      # menor data de entrega dos itens ainda não faturados
+    oe: Optional[str] = None                 # códigos das OEs, separados por vírgula
+    nfs: Optional[str] = None                # números das NFs, separados por vírgula
+    itens_json: Optional[str] = None         # [{seq, codigo, qtd, faturada, entregue, situacao, entrega}]
+    aprovado_em: Optional[datetime] = None
+    consultado_em: Optional[datetime] = None  # última consulta que deu certo
+    erro: Optional[str] = None
+    erro_em: Optional[datetime] = None

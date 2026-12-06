@@ -31,6 +31,7 @@ from .fup_lote import importar_fup_em_lote
 from .fuso import hoje_brasil
 from .snapshot import capturar_snapshot_do_dia, loop_captura_diaria
 from .canhotos_drive import loop_sincronizacao, sincronizar_em_segundo_plano
+from .megaerp_pedidos import loop_busca as loop_busca_mega
 from .terceirizacao import extrair_numero_nota_saida, montar_pares
 from .terceirizacao_pdf import parse_danfe_pdf
 from .cobranca import importar_boletos
@@ -54,6 +55,8 @@ from .rotas_dashboard import router as router_dashboard  # noqa: E402
 app.include_router(router_dashboard)
 from .rotas_canhotos import router as router_canhotos  # noqa: E402
 app.include_router(router_canhotos)
+from .rotas_mega import router as router_mega  # noqa: E402
+app.include_router(router_mega)
 
 
 from .configuracoes import SenhaBloqueada  # noqa: E402
@@ -130,6 +133,8 @@ async def on_startup():
     asyncio.create_task(loop_captura_diaria(engine))
     # v2 (25/11): canhotos da pasta do Google Drive, a cada 3 horas (sem Drive configurado, não faz nada)
     asyncio.create_task(loop_sincronizacao(engine))
+    # v2 (04/12): API do MegaERP, etapa 1 (só compara; sem login do Mega, não faz nada)
+    asyncio.create_task(loop_busca_mega(engine))
     # PCP montado em /pcp: app montado não dispara o próprio startup, então
     # o FlowLog chama (cria as tabelas do PCP e liga as tarefas dele)
     await pcp_main.startup()
