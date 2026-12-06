@@ -183,7 +183,7 @@
         : '<p class="aviso info">Os itens aparecem quando a Carteira de pedidos (itens pendentes) ou o Dashboard de vendas (itens faturados) for importado (Configurações › Importar).</p>');
     const nfs = d.nfs.length ? `<table class="tabela-interna"><thead><tr><th>NF</th><th>Faturamento</th><th>Entrega</th><th>Canhoto</th><th></th></tr></thead><tbody>
       ${d.nfs.map((n) => `<tr><td class="nw" style="${n.cancelada ? 'text-decoration:line-through;color:var(--texto2)' : ''}"><b>${esc(n.nf)}</b>${n.cancelada ? ` <span class="selo contorno-alerta" style="text-decoration:none">cancelada</span>` : ''}</td>
-        <td class="nw">${FL.data(n.faturamento)}</td><td class="nw">${FL.data(n.entrega)}</td>
+        <td class="nw">${FL.data(n.faturamento)}</td><td class="nw">${FL.data(n.entrega)}${n.entregue_por ? ` <span style="font-size:11px;color:var(--texto2)" title="Digitado em ${esc(FL.data((n.entregue_registro_em || '').slice(0, 10)))}">· ${esc(n.entregue_por)}</span>` : ''}${n.cancelada || opc.leitura ? '' : ` <button type="button" class="link" style="font-size:12px" data-nf-entregue="${esc(n.nf)}" data-p="${esc(p.pedido)}" data-entrega="${esc(n.entrega || '')}" title="Digitar a data em que esta NF foi entregue" aria-label="Entregue em, NF ${esc(n.nf)}">${n.entrega ? 'mudar' : 'entregue em…'}</button>`}</td>
         <td>${n.cancelada ? `<span style="font-size:12px;color:var(--texto2)">${esc(n.cancelada_motivo || '')}${n.cancelada_por ? ' · ' + esc(n.cancelada_por) : ''}</span>` : (n.canhoto ? '<span class="selo ok">Recebido</span>' : '<span class="selo alerta">Falta</span>')}${(n.fotos || []).length ? ' ' + FL.verCanhoto(n.fotos) : ''}</td>
         <td class="nw" style="text-align:right">${n.fora_da_planilha ? '<span style="font-size:12px;color:var(--texto2)">não veio na última planilha</span>' : ''}<button type="button" class="link" style="font-size:12px;${n.fora_da_planilha || opc.leitura ? 'display:none' : ''}" data-nf-cancelar="${esc(n.nf)}" data-p="${esc(p.pedido)}" data-desfazer="${n.cancelada ? '1' : ''}" title="${n.cancelada ? 'Esta NF não está cancelada' : 'Marcar esta NF como cancelada'}">${n.cancelada ? 'desmarcar' : 'cancelada?'}</button></td></tr>`).join('')}</tbody></table>`
       : '<p style="margin:0;font-size:14px;color:var(--texto2)">Sem NF.</p>';
@@ -379,6 +379,26 @@
       } });
   }
 
+  // "Entregue em": data de entrega realizada digitada em cada NF (qualquer pessoa; fica registrado quem)
+  function entregueEm(numero, nf, atual) {
+    const url = `/api/v2/pedidos/${encodeURIComponent(numero)}/nfs/${encodeURIComponent(nf)}/entregue`;
+    const modal = FL.modal({ titulo: `Entregue em · NF ${nf}`, botao: 'Salvar',
+      html: `<div class="campo"><label for="nfEntrega">Data em que a NF foi entregue ao cliente</label><input id="nfEntrega" type="date" max="${FL.hojeISO()}" value="${esc(atual || '')}"></div>
+        ${atual ? '<button type="button" class="link" style="align-self:flex-start" data-limpar-entrega>Tirar a data</button>' : ''}`,
+      aoConfirmar: async (m) => {
+        const data = m.querySelector('#nfEntrega').value;
+        if (!data) { FL.toast('Escolha a data.', { erro: true }); return false; }
+        if (!(await FL.api('PUT', url, { data }))) return false;
+        await recarregar(numero);
+        FL.toast(`NF ${nf}: entregue em ${FL.data(data)}.`);
+        return true;
+      } });
+    const limpar = modal.querySelector('[data-limpar-entrega]');
+    if (limpar) limpar.addEventListener('click', async () => {
+      if (await FL.api('PUT', url, { data: null })) { modal.remove(); await recarregar(numero); FL.toast('Data de entrega retirada.'); }
+    });
+  }
+
   async function marcarNf(numero, nf, desmarcar) {
     const url = `/api/v2/pedidos/${encodeURIComponent(numero)}/nfs/${encodeURIComponent(nf)}/cancelada`;
     if (desmarcar) {
@@ -462,6 +482,7 @@
         if (await FL.api('POST', `/api/v2/pedidos/${encodeURIComponent(n)}/descancelar`, null, { senha: true })) { await recarregar(n); FL.toast(`O pedido ${n} não está mais cancelado.`); }
         return;
       }
+      if (t.dataset.nfEntregue) { entregueEm(t.dataset.p, t.dataset.nfEntregue, t.dataset.entrega); return; }
       if (t.dataset.nfCancelar) { marcarNf(t.dataset.p, t.dataset.nfCancelar, !!t.dataset.desfazer); return; }
       if ('mais' in t.dataset) { st.limite += POR_PAGINA; desenhar(); return; }
       if ('exportar' in t.dataset) { exportar(); return; }

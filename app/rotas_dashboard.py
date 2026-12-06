@@ -101,7 +101,8 @@ def dashboard(
     for p in pedidos:
         if p.nome_cliente and p.cod_cliente:
             cli_nome_cod[p.nome_cliente.strip()].add(p.cod_cliente)
-    vendas_itens = session.exec(select(ItemFaturado)).all()
+    from .megaerp_aplicar import itens_faturados_validos
+    vendas_itens = itens_faturados_validos(session)
     for i in vendas_itens:
         if i.nome_cliente and i.cod_cliente:
             cli_nome_cod[i.nome_cliente.strip()].add(i.cod_cliente)

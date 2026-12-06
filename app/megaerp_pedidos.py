@@ -76,6 +76,16 @@ class Cliente:
                 continue
             return r
 
+    def agente(self, tipo: str, codigo: str, cnpj: str) -> Optional[dict]:
+        """Nome fantasia e código IBGE de cliente / transportadora / representante."""
+        r = self._get(f"/api/globalagente/Agente{tipo.capitalize()}/codigo{tipo}/{cnpj}/{codigo}")
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        j = r.json()
+        return {"nome": (j.get("nomeFantasia") or j.get("nomeAgente") or "").strip() or None,
+                "ibge": str(j["codigoIbge"]) if j.get("codigoIbge") else None}
+
     def pedido(self, numero: int) -> Optional[dict]:
         """Dados resumidos do pedido, ou None se o número não existe (404)."""
         r = self._get(f"/api/pedidovenda/OrcamentoVenda/10/PD/{numero}")
@@ -117,6 +127,8 @@ def resumir(pedido: dict, vinculados: Optional[dict] = None) -> dict:
         produto = it.get("produto") or {}
         itens.append({
             "seq": it.get("sequencia"), "codigo": produto.get("codigo"),
+            "descricao": produto.get("descricao"), "unidade": (produto.get("unidade") or {}).get("codigo"),
+            "valor_unit": it.get("valorUnitario") or 0, "valor_total_item": it.get("valorTotal") or 0,
             "qtd": it.get("quantidade") or 0, "faturada": it.get("quantidadeFaturada") or 0,
             "entregue": it.get("quantidadeEntregue") or 0, "situacao": it.get("situacao"),
             "entrega": min(entregas).isoformat() if entregas else None,
@@ -143,6 +155,9 @@ def resumir(pedido: dict, vinculados: Optional[dict] = None) -> dict:
         "oe": ",".join(sorted({str(o["codigo"]) for o in vinculados.get("ordemExpedicao") or [] if o.get("codigo") is not None})) or None,
         "nfs": ",".join(sorted({str(n["numero"]) for n in vinculados.get("notaFiscal") or [] if n.get("numero") is not None})) or None,
         "itens_json": json.dumps(itens, ensure_ascii=False),
+        "nfs_json": json.dumps([{"numero": n["numero"], "serie": n.get("serie"), "emissao": str(n.get("dataEmissao") or "")[:10] or None,
+                                 "saida": str(n.get("dataSaida") or "")[:10] or None}
+                                for n in vinculados.get("notaFiscal") or [] if n.get("numero") is not None]),
         "aprovado_em": datetime.strptime(aprovado[:19], "%Y-%m-%dT%H:%M:%S") if aprovado else None,
     }
 
@@ -223,15 +238,25 @@ def buscar(engine, *, a_frente: int = 0, rodizio: int = 0, faixa: Optional[tuple
                     base = ultimo_numero_conhecido(session)
                     numeros = list(range(base + 1, base + 1 + a_frente))
                     numeros += [n for n in _fila_rodizio(session, rodizio) if n not in numeros]
+                from . import megaerp_aplicar as ap
+                cnpj = ap.cnpj_da_empresa(session)
+                agentes_vistos: set = set()
+                tocados = []
                 for n in numeros:
                     try:
-                        resultado = _guardar(session, n, cliente.pedido(n), None)
+                        dados_n = cliente.pedido(n)
+                        resultado = _guardar(session, n, dados_n, None)
+                        if dados_n is not None and cnpj and hasattr(cliente, "agente"):
+                            ap.garantir_agentes(session, cliente, cnpj, dados_n, agentes_vistos)
+                        if dados_n is not None:
+                            tocados.append(str(n))
                     except Exception as e:
                         session.rollback()
                         ultimo_erro = f"Pedido {n}: {type(e).__name__}: {str(e)[:150]}"
                         resultado = _guardar(session, n, None, ultimo_erro)
                     contagem[nome_contagem[resultado]] += 1
-                dados = dict(consultados=len(numeros), ok=True, erro=None, **contagem)
+                aplicados = ap.aplicar_fontes(session, tocados)
+                dados = dict(consultados=len(numeros), ok=True, erro=None, aplicados=aplicados, **contagem)
                 if contagem["erros"]:
                     dados["erro"] = ultimo_erro
             except Exception as e:  # login errado, internet fora...
@@ -402,7 +427,9 @@ def situacao(session: Session) -> dict:
             pass
     agora = agora_brasil().replace(tzinfo=None)
     com_erro = session.exec(select(MegaPedido).where(MegaPedido.erro != None)).all()  # noqa: E711
+    from . import megaerp_aplicar as ap
     return {
+        "fontes": ap.fontes(session), "cnpj_configurado": bool(ap.cnpj_da_empresa(session)),
         "login_configurado": login_configurado(), "rodando": _estado["rodando"], "ultima": ultima,
         "proxima": proximo_slot(agora).strftime("%Y-%m-%dT%H:%M"),
         "guardados": len(session.exec(select(MegaPedido.numero_pedido)).all()),

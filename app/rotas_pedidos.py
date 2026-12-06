@@ -46,7 +46,7 @@ def _nf_json(n: NotaFiscalPedido) -> dict:
     return {"nf": n.nf, "faturamento": _iso(n.data_faturamento), "entrega": _iso(n.data_entrega),
             "canhoto": bool(n.canhoto), "canhoto_drive": (n.canhoto or "").startswith("drive:"), "cancelada": bool(n.cancelada) or bool(n.fora_da_planilha),
             "fora_da_planilha": bool(n.fora_da_planilha), "cancelada_motivo": n.cancelada_motivo if n.cancelada else ("não está mais na planilha da expedição" if n.fora_da_planilha else None),
-            "cancelada_por": n.cancelada_por}
+            "cancelada_por": n.cancelada_por, "entregue_por": n.entregue_por, "entregue_registro_em": _iso(n.entregue_registro_em)}
 
 
 def _situacao_fup(f: Optional[FupRegistro]) -> Optional[dict]:
@@ -66,10 +66,11 @@ def listar_pedidos_v2(session: Session, numeros: Optional[set] = None) -> list:
         nfs.setdefault(n.numero_pedido, []).append(n)
     itens_qtd: dict = {}
     na_carteira: dict = {}
-    for numero, na in session.exec(select(PedidoItem.numero_pedido, PedidoItem.na_carteira)).all():
-        itens_qtd[numero] = itens_qtd.get(numero, 0) + 1
-        if na:
-            na_carteira[numero] = na_carteira.get(numero, 0) + 1
+    from .megaerp_aplicar import itens_validos, itens_faturados_validos
+    for it in itens_validos(session, session.exec(select(PedidoItem)).all()):
+        itens_qtd[it.numero_pedido] = itens_qtd.get(it.numero_pedido, 0) + 1
+        if it.na_carteira:
+            na_carteira[it.numero_pedido] = na_carteira.get(it.numero_pedido, 0) + 1
     pv_aberto = set(session.exec(select(CasoPosVenda.numero_pedido).where(
         CasoPosVenda.apagado_em == None, CasoPosVenda.status.in_(["Encontrar solução", "Em andamento"]))).all())  # noqa: E711
     ultimos_fup: dict = {}
@@ -111,7 +112,8 @@ def detalhe(numero: str, session: Session = Depends(get_session)):
     p = session.get(Pedido, numero)
     if not p:
         raise HTTPException(404, "Pedido não encontrado.")
-    itens = session.exec(select(PedidoItem).where(PedidoItem.numero_pedido == numero).order_by(PedidoItem.linha, PedidoItem.id)).all()
+    from .megaerp_aplicar import itens_validos, itens_faturados_validos
+    itens = itens_validos(session, session.exec(select(PedidoItem).where(PedidoItem.numero_pedido == numero).order_by(PedidoItem.linha, PedidoItem.id)).all())
     nfs = session.exec(select(NotaFiscalPedido).where(NotaFiscalPedido.numero_pedido == numero).order_by(NotaFiscalPedido.data_faturamento, NotaFiscalPedido.id)).all()
     fups = session.exec(select(FupRegistro).where(FupRegistro.numero_pedido == numero).order_by(FupRegistro.data_referencia.desc(), FupRegistro.id.desc())).all()
     transp = session.exec(select(TransportadoraRegistro).where(TransportadoraRegistro.numero_pedido == numero).order_by(TransportadoraRegistro.data_registro.desc(), TransportadoraRegistro.id.desc())).all()
@@ -125,7 +127,7 @@ def detalhe(numero: str, session: Session = Depends(get_session)):
                               .order_by(AtualizacaoPosVenda.data, AtualizacaoPosVenda.id)).all():
             ultima_at[a.caso_id] = a
     numeros_nf = [n.nf for n in nfs]
-    faturados = session.exec(select(ItemFaturado).where(ItemFaturado.nf.in_(numeros_nf)).order_by(ItemFaturado.nf, ItemFaturado.seq)).all() if numeros_nf else []
+    faturados = sorted(itens_faturados_validos(session, numeros_nf), key=lambda i: (i.nf, i.seq)) if numeros_nf else []
     linha = listar_pedidos_v2(session, {numero})
     fotos = fotos_por_nf(session, numeros_nf)  # canhotos na pasta do Google Drive (só o link)
     return {
@@ -151,6 +153,27 @@ def detalhe(numero: str, session: Session = Depends(get_session)):
                                        "observacao": t.observacao} for t in transp],
         "avisos_registros": [{"data": _iso(a.data_registro), "texto": a.motivo, "proxima": _iso(a.proxima_data_limite)} for a in avisos],
     }
+
+
+class EntregueEm(BaseModel):
+    data: Optional[date] = None   # vazio = limpa
+
+
+@router.put("/pedidos/{numero}/nfs/{nf}/entregue")
+def entregue_em(numero: str, nf: str, corpo: EntregueEm, session: Session = Depends(get_session),
+                por: Optional[str] = Depends(usuario_atual)):
+    """Etapa 2b: "Entregue em" (data de entrega realizada) digitado em cada NF. Qualquer pessoa preenche;
+    fica registrado quem preencheu. Depois recalcula status e avisos."""
+    from .importer import recalcular_status_e_atrasos
+    from .megaerp_aplicar import registrar_entrega
+    if corpo.data and corpo.data > hoje_brasil():
+        raise HTTPException(400, "A data de entrega não pode ser no futuro.")
+    try:
+        registrar_entrega(session, numero, nf, corpo.data, por)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    recalcular_status_e_atrasos(session)
+    return {"ok": True}
 
 
 class Aguardando(BaseModel):

@@ -233,6 +233,7 @@
         Busca às 06:00 (50 números à frente) e de 30 em 30 min (10 à frente, mais uns 40 pedidos em aberto). Próxima: ${FL.dataHora(m.proxima)}.</p>
       ${m.login_configurado ? '' : '<p class="aviso">Login do MegaERP não configurado (aba Backup › Login do MegaERP).</p>'}
       <span style="font-size:13px;color:var(--texto2)">${FL.plural(m.guardados || 0, 'pedido guardado', 'pedidos guardados')} da API</span>
+      ${htmlFontesMega(m)}
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
         <button type="button" class="btn grande" data-op="mega-buscar" ${m.login_configurado && !m.rodando ? '' : 'disabled'}>${m.rodando ? 'Buscando…' : 'Buscar agora'}</button>
         <div class="campo" style="width:120px"><label for="megaDe">De (nº)</label><input id="megaDe" inputmode="numeric" placeholder="opcional"></div>
@@ -241,6 +242,43 @@
       <span style="font-size:12px;color:var(--texto2)">Sem números: busca normal. Com "De" e "Até": consulta essa faixa (no máximo 300) — serve para trazer pedidos mais antigos e comparar.</span>
       <div style="display:flex;flex-direction:column;gap:10px"><span class="rotulo-secao">ÚLTIMA BUSCA</span>${ultima}</div>
       ${erros}${comparacao}</div>`;
+  }
+
+  const GRUPOS_MEGA = [
+    ['2a', 'Campos do pedido', 'situação, emissão, cliente, transportadora, vendedor, Estado, data de entrega, OE e cancelamento'],
+    ['2b', 'NFs e faturamento', 'NFs do pedido e data de faturamento (a data "Entregue em" é digitada no detalhe do pedido)'],
+    ['2c', 'Itens', 'itens do pedido e itens faturados (Dashboard) — adiado: só aparece se já estiver ligado']
+  ];
+  function htmlFontesMega(m) {
+    const f = m.fontes || {};
+    return `<div style="display:flex;flex-direction:column;gap:10px"><span class="rotulo-secao">DE ONDE VÊM OS PEDIDOS</span>
+      <span style="font-size:13px;color:var(--texto2);line-height:1.5">Com a API ligada, ela manda no grupo e as planilhas só preenchem o que está vazio. Desligar volta as planilhas a mandar, sem perder nada.</span>
+      ${GRUPOS_MEGA.filter((g) => g[0] !== '2c' || (st.megaApi.fontes || {})['2c'] === 'api').map(([id, nome, sobre]) => `<div class="cartao-mini" style="border-left:4px solid ${f[id] === 'api' ? 'var(--verde)' : 'var(--c3)'}">
+        <b style="font-size:14px">${esc(nome)} · ${f[id] === 'api' ? 'API' : 'planilhas'}</b><span style="font-size:13px;color:var(--texto2)">${esc(sobre)}</span>
+        <button type="button" class="btn ${f[id] === 'api' ? 'sec' : ''}" style="align-self:flex-start" data-op="mega-fonte" data-grupo="${id}" data-fonte="${f[id] === 'api' ? 'planilha' : 'api'}">${f[id] === 'api' ? 'Voltar para as planilhas' : 'Usar a API'}</button></div>`).join('')}
+      <div class="campo" style="max-width:260px"><label for="megaCnpj">CNPJ da empresa (só números) ${m.cnpj_configurado ? '<span class="selo ok">salvo</span>' : '<span class="selo alerta">falta</span>'}</label>
+        <input id="megaCnpj" inputmode="numeric" maxlength="18" placeholder="${m.cnpj_configurado ? 'Já salvo; digite só para trocar' : '14 números'}" autocomplete="off"></div>
+      <button type="button" class="btn sec" style="align-self:flex-start" data-op="mega-cnpj">Salvar CNPJ</button></div>`;
+  }
+
+  async function mudarFonteMega(grupo, fonte) {
+    const nome = (GRUPOS_MEGA.find((g) => g[0] === grupo) || [])[1];
+    const ok = await FL.confirmar({ titulo: fonte === 'api' ? `Usar a API em "${nome}"?` : `Voltar "${nome}" para as planilhas?`, botao: fonte === 'api' ? 'Usar a API' : 'Voltar',
+      html: fonte === 'api' ? '<p>A API passa a mandar nesses campos e os pedidos já buscados são aplicados agora. As planilhas continuam sendo aceitas, mas só preenchem o que estiver vazio.</p>'
+        : '<p>As planilhas voltam a mandar. Nada é apagado.</p>' });
+    if (!ok) return;
+    const r = await FL.api('PUT', '/api/v2/mega/fonte/' + grupo, { fonte }, { senha: true });
+    if (!r) return;
+    FL.toast(fonte === 'api' ? 'API ligada em "' + nome + '".' : '"' + nome + '" voltou para as planilhas.');
+    await carregar(); desenhar();
+  }
+
+  async function salvarCnpjMega() {
+    const v = (el.querySelector('#megaCnpj') || {}).value || '';
+    if (v.replace(/\D/g, '').length !== 14) { FL.toast('O CNPJ precisa ter 14 números.', { erro: true }); return; }
+    if (!(await FL.api('PUT', '/api/v2/mega/cnpj', { cnpj: v }, { senha: true }))) return;
+    FL.toast('CNPJ salvo.');
+    await carregar(); desenhar();
   }
 
   async function buscarMega() {
@@ -536,6 +574,8 @@
       if (op === 'remover-feriado') return removerFeriado(t.dataset.id);
       if (op === 'baixar') return baixarBackup();
       if (op === 'mega-buscar') return buscarMega();
+      if (op === 'mega-fonte') return mudarFonteMega(t.dataset.grupo, t.dataset.fonte);
+      if (op === 'mega-cnpj') return salvarCnpjMega();
       if (op === 'salvar-mega') return salvarMega();
       if (op === 'testar-mega') return testarMega();
       if (op === 'definir-senha') { if (await FL.definirSenha()) { await carregar(); desenhar(); } return; }

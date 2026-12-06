@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlmodel import Session
 
 from .database import engine, get_session
+from . import megaerp_aplicar as ap
 from .megaerp_pedidos import (A_FRENTE_30MIN, MAX_FAIXA_MANUAL, RODIZIO, buscar, comparar, situacao)
 from .rotas_novo import exigir_senha, usuario_atual
 
@@ -22,6 +23,37 @@ class BuscaManual(BaseModel):
 @router.get("")
 def estado(session: Session = Depends(get_session)):
     return situacao(session)
+
+
+class Fonte(BaseModel):
+    fonte: str   # "api" | "planilha"
+
+
+class Cnpj(BaseModel):
+    cnpj: str
+
+
+@router.put("/fonte/{grupo}", dependencies=[Depends(exigir_senha)])
+def mudar_fonte(grupo: str, corpo: Fonte, session: Session = Depends(get_session),
+                por: Optional[str] = Depends(usuario_atual)):
+    """Liga ou desliga a API como fonte de um grupo (2a, 2b ou 2c). Ao ligar, aplica na hora
+    tudo o que já foi buscado. Desligar volta as planilhas a mandarem, sem perder nada."""
+    if grupo not in ap.GRUPOS or corpo.fonte not in ("api", "planilha"):
+        raise HTTPException(400, "Grupo ou fonte inválidos.")
+    if corpo.fonte == "api" and grupo == "2a" and not ap.cnpj_da_empresa(session):
+        raise HTTPException(409, "Informe antes o CNPJ da empresa (só números) para buscar nomes de cliente e vendedor.")
+    ap.definir_fonte(session, grupo, corpo.fonte, por)
+    aplicado = ap.aplicar_fontes(session) if corpo.fonte == "api" else {}
+    return {"fontes": ap.fontes(session), "aplicado": aplicado}
+
+
+@router.put("/cnpj", dependencies=[Depends(exigir_senha)])
+def salvar_cnpj(corpo: Cnpj, session: Session = Depends(get_session), por: Optional[str] = Depends(usuario_atual)):
+    digitos = "".join(ch for ch in corpo.cnpj if ch.isdigit())
+    if len(digitos) != 14:
+        raise HTTPException(400, "O CNPJ precisa ter 14 números.")
+    ap._salvar(session, "megaerp_cnpj", digitos, por)
+    return {"ok": True}
 
 
 @router.get("/comparacao")

@@ -513,6 +513,9 @@ class NotaFiscalPedido(SQLModel, table=True):
     # True = o pedido veio na última planilha da expedição e esta NF não veio
     # (ex.: número digitado errado e corrigido). Não conta, mas não é apagada.
     fora_da_planilha: Optional[bool] = False
+    # etapa 2b (API do Mega): "Entregue em" digitado no detalhe do pedido grava em data_entrega
+    entregue_por: Optional[str] = None
+    entregue_registro_em: Optional[datetime] = None
     atualizado_em: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -559,6 +562,9 @@ class ItemFaturado(SQLModel, table=True):
     municipio: Optional[str] = None
     grupo_estoque: Optional[str] = None
     tipo_venda: Optional[str] = None
+    # etapa 2c (API do Mega): origem "api" = total faturado do pedido (sem separar por NF)
+    origem: Optional[str] = None
+    numero_pedido: Optional[str] = Field(default=None, index=True)
     atualizado_em: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -644,7 +650,19 @@ class MegaPedido(SQLModel, table=True):
     oe: Optional[str] = None                 # códigos das OEs, separados por vírgula
     nfs: Optional[str] = None                # números das NFs, separados por vírgula
     itens_json: Optional[str] = None         # [{seq, codigo, qtd, faturada, entregue, situacao, entrega}]
+    nfs_json: Optional[str] = None           # [{numero, serie, emissao, saida}]
     aprovado_em: Optional[datetime] = None
     consultado_em: Optional[datetime] = None  # última consulta que deu certo
     erro: Optional[str] = None
     erro_em: Optional[datetime] = None
+
+
+class MegaAgente(SQLModel, table=True):
+    """Etapa 2 (API do Mega): nome e Estado de cliente, transportadora e vendedor,
+    pelas consultas por CNPJ da empresa. Chave: tipo + código."""
+    tipo: str = Field(primary_key=True)        # "cliente" | "transportadora" | "representante"
+    codigo: str = Field(primary_key=True)
+    nome: Optional[str] = None                 # nome fantasia
+    ibge: Optional[str] = None                 # código IBGE da cidade (os 2 primeiros dígitos = Estado)
+    uf: Optional[str] = None
+    atualizado_em: Optional[datetime] = None

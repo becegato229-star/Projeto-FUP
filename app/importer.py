@@ -139,23 +139,46 @@ def _get_or_create(session: Session, numero_pedido: str, cache: dict) -> Pedido:
 # ---------------------------------------------------------------------
 # Importadores específicos
 # ---------------------------------------------------------------------
+def _api_manda(session: Session, grupo: str) -> bool:
+    """Etapa 2 da API do Mega: com o grupo ligado, a planilha só preenche o que está vazio."""
+    from .megaerp_aplicar import api_manda
+    return api_manda(session, grupo)
+
+
+def _preencher(pedido, campo: str, valor, so_vazio: bool) -> None:
+    if valor is None:
+        return
+    if so_vazio and getattr(pedido, campo) not in (None, ""):
+        return
+    setattr(pedido, campo, valor)
+
+
 def importar_follow_up_vendas(df: pd.DataFrame, session: Session) -> int:
     count = 0
     cache: dict = {}
+    so_vazio = _api_manda(session, "2a")
     for _, row in df.iterrows():
         numero_pedido = str(row["Nº do documento"]).strip().split(".")[0]
         if not numero_pedido or numero_pedido == "nan":
             continue
         pedido = _get_or_create(session, numero_pedido, cache)
-        pedido.data_emissao = _to_date(row.get("Data de emissão"))
-        pedido.cod_cliente = str(row.get("Cód. do cliente", "")).split(".")[0] or None
-        pedido.nome_cliente = row.get("Nome fantasia") or pedido.nome_cliente
-        pedido.situacao_erp = str(row.get("Situação", "")).strip() or None
         cod_transp = row.get("Cód. da transportadora")
-        pedido.cod_transportadora = (
-            str(cod_transp).split(".")[0] if not pd.isna(cod_transp) else None
-        )
-        pedido.tipo_entrega = _tipo_entrega_from_cod(cod_transp)
+        if so_vazio:   # a API manda (etapa 2a): a planilha só completa o que falta
+            _preencher(pedido, "data_emissao", _to_date(row.get("Data de emissão")), True)
+            _preencher(pedido, "cod_cliente", str(row.get("Cód. do cliente", "")).split(".")[0] or None, True)
+            _preencher(pedido, "nome_cliente", row.get("Nome fantasia") or None, True)
+            _preencher(pedido, "situacao_erp", str(row.get("Situação", "")).strip() or None, True)
+            _preencher(pedido, "cod_transportadora", str(cod_transp).split(".")[0] if not pd.isna(cod_transp) else None, True)
+            _preencher(pedido, "tipo_entrega", _tipo_entrega_from_cod(cod_transp), True)
+        else:
+            pedido.data_emissao = _to_date(row.get("Data de emissão"))
+            pedido.cod_cliente = str(row.get("Cód. do cliente", "")).split(".")[0] or None
+            pedido.nome_cliente = row.get("Nome fantasia") or pedido.nome_cliente
+            pedido.situacao_erp = str(row.get("Situação", "")).strip() or None
+            pedido.cod_transportadora = (
+                str(cod_transp).split(".")[0] if not pd.isna(cod_transp) else None
+            )
+            pedido.tipo_entrega = _tipo_entrega_from_cod(cod_transp)
         pedido.updated_at = datetime.utcnow()
         count += 1
     return count
@@ -188,6 +211,7 @@ def importar_pedidos_mubec(df: pd.DataFrame, session: Session) -> int:
     count = 0
     cache: dict = {}
     nf_cache: dict = {}
+    so_vazio_nf = _api_manda(session, "2b")
     # Normalmente a coluna se chama "Pedido" (às vezes "pedido", minúsculo).
     # Se não achar de jeito nenhum, cai pra primeira coluna da planilha, que
     # é sempre o pedido (cobre o caso de cabeçalho corrompido/texto errado).
@@ -204,7 +228,7 @@ def importar_pedidos_mubec(df: pd.DataFrame, session: Session) -> int:
         nf = row.get("NF")
         pedido.nf = str(nf).split(".")[0] if not pd.isna(nf) else pedido.nf
         # v2: cada NF do pedido guardada separadamente (entrega parcial = várias NFs)
-        _guardar_nfs_da_linha(session, numero_pedido, row, nf_cache)
+        _guardar_nfs_da_linha(session, numero_pedido, row, nf_cache, so_vazio_nf)
         pedido.data_faturamento = _to_date(row.get("Data de\nFaturamento")) or pedido.data_faturamento
         pedido.data_entrega_real = _to_date(row.get("Data de\nentrega")) or pedido.data_entrega_real
         canhoto = row.get("Canhoto")
@@ -220,7 +244,8 @@ def importar_pedidos_mubec(df: pd.DataFrame, session: Session) -> int:
         pedido.nome_cliente = pedido.nome_cliente or row.get("CLIENTE")
         pedido.updated_at = datetime.utcnow()
         count += 1
-    _marcar_nfs_fora_da_planilha(session, nf_cache)
+    if not so_vazio_nf:   # com a API mandando nas NFs, "fora da planilha" não se aplica
+        _marcar_nfs_fora_da_planilha(session, nf_cache)
     ligar_vendas_aos_pedidos(session)
     return count
 
@@ -253,7 +278,7 @@ def _numero_br(valor):
         return None
 
 
-def _guardar_nfs_da_linha(session: Session, numero_pedido: str, row, nf_cache: dict) -> None:
+def _guardar_nfs_da_linha(session: Session, numero_pedido: str, row, nf_cache: dict, so_vazio: bool = False) -> None:
     """Cria ou atualiza a(s) NF(s) desta linha. Nunca apaga um canhoto ou
     uma data que já existiam por causa de uma célula vazia."""
     numeros = _nfs_da_celula(row.get("NF"))
@@ -281,11 +306,16 @@ def _guardar_nfs_da_linha(session: Session, numero_pedido: str, row, nf_cache: d
             nota.data_entrega = entrega
             nota.canhoto = canhoto
             nota.origem = "planilha"
+        elif so_vazio:   # a API manda no faturamento; "Entregue em" digitado também não é sobrescrito
+            nota.data_faturamento = nota.data_faturamento or faturamento
+            nota.data_entrega = nota.data_entrega or entrega
+            nota.canhoto = nota.canhoto or canhoto
         else:
             nota.data_faturamento = faturamento or nota.data_faturamento
             nota.data_entrega = entrega or nota.data_entrega
             nota.canhoto = canhoto or nota.canhoto
-        nota.fora_da_planilha = False
+        if not so_vazio:
+            nota.fora_da_planilha = False
         nota.atualizado_em = datetime.utcnow()
 
 
@@ -320,6 +350,7 @@ def aplicar_datas_da_carteira(session: Session) -> int:
     Pode rodar quantas vezes quiser: sem mudança na Carteira, não muda nada.
     Devolve quantos pedidos tiveram a data trocada."""
     session.flush()  # itens que acabaram de chegar da planilha entram na conta
+    so_vazio = _api_manda(session, "2a")   # a API manda na data; a Carteira só preenche data vazia
     menores: dict = {}
     for numero, entrega in session.exec(
         select(PedidoItem.numero_pedido, PedidoItem.data_entrega).where(
@@ -334,6 +365,8 @@ def aplicar_datas_da_carteira(session: Session) -> int:
     for pedido in session.exec(select(Pedido)).all():
         nova = menores.get(pedido.numero_pedido)
         if nova is None:
+            continue
+        if so_vazio and pedido.data_entrega_prevista is not None:
             continue
         if pedido.data_entrega_prevista != nova:
             pedido.data_entrega_prevista = nova
@@ -373,9 +406,10 @@ def importar_carteira(df: pd.DataFrame, session: Session) -> dict:
         primeira = linhas[0]
         rep_nome = str(primeira.get("Nome representante", "") or "").strip()
         transp = str(primeira.get("Nome transportadora", "") or "").strip()
-        if rep_nome and rep_nome.lower() != "nan":
+        api_2a = _api_manda(session, "2a")
+        if rep_nome and rep_nome.lower() != "nan" and not (api_2a and pedido.vendedor):
             pedido.vendedor = rep_nome
-        if transp and transp.lower() != "nan":
+        if transp and transp.lower() != "nan" and not (api_2a and pedido.transportadora_nome):
             pedido.transportadora_nome = transp
         nome = primeira.get("Nome Fantasia")
         if not pedido.nome_cliente and nome is not None and not pd.isna(nome):
@@ -634,9 +668,9 @@ def recalcular_status_e_atrasos(session: Session) -> None:
         tem_alguma_nf.add(nota.numero_pedido)
         if not nota.cancelada and not nota.fora_da_planilha:
             nfs_por_pedido.setdefault(nota.numero_pedido, []).append(nota)
-    na_carteira = set(session.exec(
-        select(PedidoItem.numero_pedido).where(PedidoItem.na_carteira == True)  # noqa: E712
-    ).all())
+    from .megaerp_aplicar import itens_validos
+    na_carteira = {i.numero_pedido for i in itens_validos(
+        session, session.exec(select(PedidoItem).where(PedidoItem.na_carteira == True)).all())}  # noqa: E712
 
     for p in pedidos:
         # --- Status ---

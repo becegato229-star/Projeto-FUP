@@ -120,11 +120,13 @@ def buscar(q: str, session: Session = Depends(get_session)):
 def _itens_da_nf(session: Session, nf: Optional[str], pedido: Optional[str]) -> list:
     """Itens para o romaneio: os faturados na NF (Dashboard de vendas); sem eles, os do pedido (Carteira)."""
     if nf:
-        its = session.exec(select(ItemFaturado).where(ItemFaturado.nf == nf).order_by(ItemFaturado.seq)).all()
+        from .megaerp_aplicar import itens_faturados_validos
+        its = sorted(itens_faturados_validos(session, [nf]), key=lambda i: i.seq)
         if its:
             return [{"codigo": i.codigo_item, "descricao": i.descricao, "quantidade": i.quantidade, "unidade": i.unidade} for i in its]
     if pedido:
-        its = session.exec(select(PedidoItem).where(PedidoItem.numero_pedido == pedido).order_by(PedidoItem.linha, PedidoItem.id)).all()
+        from .megaerp_aplicar import itens_validos
+        its = itens_validos(session, session.exec(select(PedidoItem).where(PedidoItem.numero_pedido == pedido).order_by(PedidoItem.linha, PedidoItem.id)).all())
         return [{"codigo": i.codigo_item, "descricao": i.descricao, "quantidade": i.quantidade, "unidade": i.unidade} for i in its]
     return []
 
