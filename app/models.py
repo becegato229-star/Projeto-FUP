@@ -653,6 +653,7 @@ class MegaPedido(SQLModel, table=True):
     nfs_json: Optional[str] = None           # [{numero, serie, emissao, saida}]
     aprovado_em: Optional[datetime] = None
     consultado_em: Optional[datetime] = None  # última consulta que deu certo
+    vinculos_em: Optional[datetime] = None    # última vez que NFs/OE foram consultadas (varredura por lista)
     erro: Optional[str] = None
     erro_em: Optional[datetime] = None
 

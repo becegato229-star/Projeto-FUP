@@ -74,6 +74,6 @@ async def buscar_agora(corpo: Optional[BuscaManual] = None, por: Optional[str] =
         faixa = (corpo.de, corpo.ate)
     try:
         return await run_in_threadpool(lambda: buscar(engine, a_frente=A_FRENTE_30MIN, rodizio=RODIZIO,
-                                                      faixa=faixa, por=por or "botão"))
+                                                      faixa=faixa, por=por or "botão", varredura=True))
     except RuntimeError as e:
         raise HTTPException(409, str(e))

@@ -7,8 +7,12 @@ tabela `pedido` é alterado aqui: a etapa 1 só mostra as diferenças.
 Quando busca (hora de Brasília):
   - 06:00: 50 números à frente do último pedido conhecido;
   - de 30 em 30 min: 10 números à frente;
-  - em todo horário: rodízio de ~40 pedidos em aberto (aprovação, faturamento,
-    cancelamento, mudança de data), os consultados há mais tempo primeiro.
+  - em todo horário: VARREDURA pelas listas do Mega (aberto, aprovado, bloqueado,
+    faturado parcial) dos últimos 12 meses: ~10 s para a carteira inteira, acha
+    pedido novo sozinho e traz itens, datas e situação. NFs e OE (consulta por
+    pedido) só quando o pedido mudou ou está "velho" (2 h, no máximo 30 por rodada);
+  - pedido que estava em aberto e sumiu das listas (faturou, cancelou) é
+    consultado direto. Se alguma lista falhar, entra o rodízio antigo (~40).
 Mesma lógica do Gráfico 3m do PCP: guarda o que deu certo, tenta de novo o que
 deu erro e nunca apaga o último dado bom. Número que não existe (404) não é erro.
 
@@ -34,6 +38,12 @@ PRIMEIRO_HORARIO = (6, 0)
 ULTIMO_HORARIO = (23, 30)
 INTERVALO_MIN = 30
 MAX_FAIXA_MANUAL = 300        # botão "Buscar agora" com faixa de números
+STATUS_VARREDURA = ("aberto", "aprovado", "bloqueado", "faturadoParcial")
+PISO_DIAS = 365               # a varredura olha pedidos emitidos nos últimos 12 meses
+ORGANIZACAO_MUBEC = 10        # a lista traz também outras empresas (ex.: 90) com números repetidos
+VINCULOS_TTL_MIN = 120        # NFs/OE de pedido que não mudou: reconsulta a cada 2 h
+VINCULOS_POR_RODADA = 30
+MAX_SAIDOS = 60               # pedidos que sumiram das listas, consultados direto por rodada
 _CHAVE_ULTIMA = "mega_busca_ultima"
 _CHAVE_SLOT = "mega_busca_slot"
 _CHAVE_DIA_GRANDE = "mega_busca_dia_grande"
@@ -65,11 +75,11 @@ class Cliente:
         self._m = m
         self._token = m._autenticar()
 
-    def _get(self, caminho: str):
+    def _get(self, caminho: str, timeout: int = 40):
         import requests
         m = self._m
         for tentativa in (1, 2):
-            r = requests.get(f"{m._BASE_URL}{caminho}", timeout=40,
+            r = requests.get(f"{m._BASE_URL}{caminho}", timeout=timeout,
                              headers={"Authorization": f"Bearer {self._token}", "tenantid": m._TENANT_ID})
             if r.status_code == 401 and tentativa == 1:
                 self._token = m._autenticar()   # token venceu no meio da rodada
@@ -92,14 +102,22 @@ class Cliente:
         if r.status_code == 404:
             return None
         r.raise_for_status()
-        corpo = r.json()
+        return resumir(r.json(), self.vinculados(numero))
+
+    def vinculados(self, numero: int) -> dict:
+        """OE e NFs do pedido (consulta própria; 404 = nada vinculado)."""
         v = self._get(f"/api/documentosvinculados/DocumentosVinculados/100/{numero}/PD")
         if v.status_code == 404:
-            vinc = {}
-        else:
-            v.raise_for_status()
-            vinc = v.json()
-        return resumir(corpo, vinc)
+            return {}
+        v.raise_for_status()
+        return v.json()
+
+    def varrer(self, status: str, ini: int, fin: int) -> list:
+        """Lista de pedidos da empresa naquela situação, emitidos entre ini e fin
+        (segundos). Uma chamada só, pedido completo (sem OE/NFs)."""
+        r = self._get(f"/api/pedidovenda/PedidoVenda/status/{status}/{ini}/{fin}", timeout=120)
+        r.raise_for_status()
+        return [p for p in r.json() if (p.get("organizacao") or {}).get("id") == ORGANIZACAO_MUBEC]
 
 
 # ----------------------------------------------------------------------
@@ -206,11 +224,13 @@ def _guardar(session: Session, numero: int, dados: Optional[dict], erro: Optiona
 def _fila_rodizio(session: Session, limite: int) -> list:
     """Pedidos em aberto, os nunca consultados e os consultados há mais tempo primeiro.
     Entram: abertos do Mega (A/B), pedidos das planilhas ainda em aberto e os que deram erro."""
+    # em aberto = ainda pode mudar: Aprovado, Bloqueado, Aberto (vai ser aprovado) e Faturado parcial (tem item na carteira)
     em_aberto = {p for p in session.exec(
-        select(Pedido.numero_pedido).where(Pedido.status.in_(["Aprovado", "Bloqueado"]))).all() if _num(p)}
+        select(Pedido.numero_pedido).where(
+            Pedido.status.in_(["Aprovado", "Bloqueado"]) | Pedido.situacao_erp.in_(["Aberto", "Faturado parcial"]))).all() if _num(p)}
     mega = {m.numero_pedido: m for m in session.exec(select(MegaPedido)).all()}
     candidatos = set(em_aberto)
-    candidatos |= {n for n, m in mega.items() if m.situacao in ("A", "B", None) or m.erro}
+    candidatos |= {n for n, m in mega.items() if m.situacao in ("A", "B", "P", "R", None) or m.erro}
     def ordem(n):
         m = mega.get(n)
         consultado = m.consultado_em if m and m.consultado_em else datetime.min
@@ -218,9 +238,76 @@ def _fila_rodizio(session: Session, limite: int) -> list:
     return [int(n) for n in sorted(candidatos, key=ordem)[:limite]]
 
 
+def _faturada_total(itens_json: Optional[str]) -> float:
+    try:
+        return round(sum(float(i.get("faturada") or 0) for i in json.loads(itens_json or "[]")), 4)
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def _varrer(session: Session, cliente, cnpj, agentes_vistos: set, tocados: list, contagem: dict) -> dict:
+    """Varre as listas do Mega e guarda cada pedido. Devolve vistos, completa (todas
+    as listas vieram) e erro. Lista que falha não apaga nada; pedido que sumiu da
+    lista só é tratado se TODAS vieram (quem trata é o chamador)."""
+    from . import megaerp_aplicar as ap
+    fin = int(time.time())
+    ini = fin - PISO_DIAS * 86400
+    pedidos, completa, erro = [], True, None
+    for st in STATUS_VARREDURA:
+        try:
+            pedidos += cliente.varrer(st, ini, fin)
+        except Exception as e:
+            completa, erro = False, f"Lista {st}: {type(e).__name__}: {str(e)[:150]}"
+    antigos = {m.numero_pedido: m for m in session.exec(select(MegaPedido)).all()}
+    agora = datetime.utcnow()
+    limite_velho = agora - timedelta(minutes=VINCULOS_TTL_MIN)
+    linhas, mudou, velhos = [], set(), []
+    for p in pedidos:
+        n = _num(p.get("codigo"))
+        if n is None:
+            continue
+        dados = resumir(p)
+        old = antigos.get(str(n))
+        if old is None or old.erro or old.situacao != dados["situacao"] \
+                or _faturada_total(old.itens_json) != _faturada_total(dados["itens_json"]):
+            mudou.add(n)
+        elif old.vinculos_em is None or old.vinculos_em < limite_velho:
+            velhos.append((old.vinculos_em or datetime.min, n))
+        linhas.append((n, p, dados, old))
+    buscar_vinc = mudou | {n for _, n in sorted(velhos)[:VINCULOS_POR_RODADA]}
+    vistos = set()
+    for n, p, dados, old in linhas:
+        try:
+            if n in buscar_vinc:
+                try:
+                    dados = resumir(p, cliente.vinculados(n))
+                    dados["vinculos_em"] = agora
+                except Exception as e:   # NFs/OE falharam: guarda o resto, mantém o que já tinha
+                    erro = f"Pedido {n} (NFs/OE): {type(e).__name__}: {str(e)[:150]}"
+                    completa = False
+                    if old is not None:
+                        dados.update(oe=old.oe, nfs=old.nfs, nfs_json=old.nfs_json)
+            elif old is not None:
+                dados.update(oe=old.oe, nfs=old.nfs, nfs_json=old.nfs_json)
+            _guardar(session, n, dados, None)
+            contagem["encontrados"] += 1
+            vistos.add(n)
+            tocados.append(str(n))
+            if cnpj and hasattr(cliente, "agente"):
+                ap.garantir_agentes(session, cliente, cnpj, dados, agentes_vistos)
+        except Exception as e:
+            session.rollback()
+            erro = f"Pedido {n}: {type(e).__name__}: {str(e)[:150]}"
+            completa = False
+            _guardar(session, n, None, erro)
+            contagem["erros"] += 1
+    return {"vistos": vistos, "completa": completa, "erro": erro, "lidos": len(linhas)}
+
+
 def buscar(engine, *, a_frente: int = 0, rodizio: int = 0, faixa: Optional[tuple] = None,
-           por: Optional[str] = None, cliente=None) -> dict:
-    """Uma rodada de busca. `cliente` só é passado nos testes."""
+           por: Optional[str] = None, cliente=None, varredura: bool = False) -> dict:
+    """Uma rodada de busca. `varredura` liga a varredura por listas (rodadas automáticas
+    e botão sem faixa). `cliente` só é passado nos testes."""
     if not _trava.acquire(blocking=False):
         raise RuntimeError("Já tem uma busca em andamento. Espere um pouco.")
     _estado["rodando"] = True
@@ -232,19 +319,32 @@ def buscar(engine, *, a_frente: int = 0, rodizio: int = 0, faixa: Optional[tuple
         with Session(engine) as session:
             try:
                 cliente = cliente or Cliente()
-                if faixa:
-                    numeros = list(range(faixa[0], faixa[1] + 1))
-                else:
-                    base = ultimo_numero_conhecido(session)
-                    numeros = list(range(base + 1, base + 1 + a_frente))
-                    numeros += [n for n in _fila_rodizio(session, rodizio) if n not in numeros]
                 from . import megaerp_aplicar as ap
                 cnpj = ap.cnpj_da_empresa(session)
                 agentes_vistos: set = set()
                 tocados = []
+                varrido = None
+                if faixa:
+                    numeros = list(range(faixa[0], faixa[1] + 1))
+                else:
+                    if varredura:
+                        varrido = _varrer(session, cliente, cnpj, agentes_vistos, tocados, contagem)
+                    base = ultimo_numero_conhecido(session)
+                    numeros = list(range(base + 1, base + 1 + a_frente))
+                    if varrido and varrido["completa"]:
+                        # em aberto antes e fora das listas agora: faturou, cancelou ou saiu
+                        # (quem o Mega já deu como Faturado/Cancelado sem erro não precisa voltar)
+                        encerrados = {int(m.numero_pedido) for m in session.exec(select(MegaPedido)).all()
+                                      if m.situacao in ("F", "C") and not m.erro and _num(m.numero_pedido)}
+                        fila = _fila_rodizio(session, 10 ** 6)
+                        numeros += [n for n in fila if n not in varrido["vistos"] and n not in encerrados][:MAX_SAIDOS]
+                    else:
+                        numeros += [n for n in _fila_rodizio(session, rodizio) if n not in numeros]
                 for n in numeros:
                     try:
                         dados_n = cliente.pedido(n)
+                        if dados_n is not None:
+                            dados_n = dict(dados_n, vinculos_em=datetime.utcnow())
                         resultado = _guardar(session, n, dados_n, None)
                         if dados_n is not None and cnpj and hasattr(cliente, "agente"):
                             ap.garantir_agentes(session, cliente, cnpj, dados_n, agentes_vistos)
@@ -257,7 +357,11 @@ def buscar(engine, *, a_frente: int = 0, rodizio: int = 0, faixa: Optional[tuple
                     contagem[nome_contagem[resultado]] += 1
                 aplicados = ap.aplicar_fontes(session, tocados)
                 dados = dict(consultados=len(numeros), ok=True, erro=None, aplicados=aplicados, **contagem)
-                if contagem["erros"]:
+                if varrido is not None:
+                    dados.update(varridos=varrido["lidos"], consultados=len(numeros) + varrido["lidos"])
+                    if not varrido["completa"]:
+                        dados.update(ok=False, erro=varrido["erro"])
+                if contagem["erros"] and not dados["erro"]:
                     dados["erro"] = ultimo_erro
             except Exception as e:  # login errado, internet fora...
                 session.rollback()
@@ -328,7 +432,7 @@ def rodada_do_horario(engine, agora: Optional[datetime] = None, cliente=None) ->
             return None
         grande = _ler_cfg(session, _CHAVE_DIA_GRANDE) != agora.strftime("%Y-%m-%d")
     dados = buscar(engine, a_frente=A_FRENTE_06H if grande else A_FRENTE_30MIN,
-                   rodizio=RODIZIO, por="automático", cliente=cliente)
+                   rodizio=RODIZIO, por="automático", cliente=cliente, varredura=True)
     if dados["ok"]:
         with Session(engine) as session:
             _salvar_cfg(session, _CHAVE_SLOT, marca)

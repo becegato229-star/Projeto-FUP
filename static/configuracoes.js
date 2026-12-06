@@ -217,7 +217,7 @@
       <span style="font-size:13px;line-height:1.5">${itens.map(esc).join(', ')}${qtd > itens.length ? '…' : ''}</span></div>` : '');
     const ultima = !x ? '<p style="margin:0;font-size:14px;color:var(--texto2)">Ainda não buscou.</p>'
       : `<div class="cartao-mini" style="border-left:4px solid ${x.ok && !x.erros ? 'var(--verde)' : 'var(--alerta)'}"><b style="font-size:13px">${FL.dataHora(x.quando)} · ${esc(x.por || '—')} · ${x.segundos}s</b>
-        <span style="font-size:14px">${x.ok ? `${FL.plural(x.consultados, 'número consultado', 'números consultados')} · ${x.encontrados} encontrados · ${x.inexistentes} sem pedido${x.erros ? ' · ' + FL.plural(x.erros, 'erro', 'erros') : ''}` : esc(x.erro || 'Erro')}</span>
+        <span style="font-size:14px">${x.ok ? `${x.varridos != null ? FL.plural(x.varridos, 'pedido varrido', 'pedidos varridos') + ' nas listas · ' : ''}${FL.plural(x.consultados, 'consulta', 'consultas')} · ${x.encontrados} encontrados · ${x.inexistentes} sem pedido${x.erros ? ' · ' + FL.plural(x.erros, 'erro', 'erros') : ''}` : esc(x.erro || 'Erro')}</span>
         ${x.ok && x.erro ? `<span style="font-size:13px;color:var(--texto2)">${esc(x.erro)}</span>` : ''}</div>`;
     const linhas = c ? c.diferencas.map((d) => `<tr><td><b>${esc(d.pedido)}</b><small>${esc(d.cliente || '')}</small></td>
       <td>${d.diferencas.map((f) => `<div style="font-size:13px"><b>${esc(f.campo)}</b> · ${esc(f.texto)}</div>`).join('')}</td></tr>`).join('') : '';
@@ -287,7 +287,7 @@
     FL.toast('Buscando no MegaERP… pode levar alguns minutos.');
     const r = await FL.api('POST', '/api/v2/mega/buscar', de ? { de, ate } : {}, { senha: true });
     if (!r) return;
-    FL.toast(r.ok ? `${FL.plural(r.consultados, 'número consultado', 'números consultados')} · ${r.encontrados} encontrados.` : r.erro, r.ok ? {} : { erro: true });
+    FL.toast(r.ok ? `${r.varridos != null ? FL.plural(r.varridos, 'pedido varrido', 'pedidos varridos') + ' · ' : ''}${FL.plural(r.consultados, 'consulta', 'consultas')} · ${r.encontrados} encontrados.` : r.erro, r.ok ? {} : { erro: true });
     await carregar(); desenhar();
   }
 
