@@ -226,5 +226,8 @@ def painel(con) -> dict:
             ORDER BY op.op_id"""):
         sem.append({"op_id": oid, "descricao": desc, "quantidade": qtd, "acabamento": acab,
                     "entrega": entrega_da_op(con, oid)})
+    vinc = vinculos_de_varias(con, [o["op_id"] for o in sem])
+    for o in sem:
+        o["cortadora_id"] = (vinc.get(o["op_id"], {}).get("cortadora") or {}).get("id")
     return {"maquinas": saida, "sem_maquina": sem,
             "totais": {"ops_em_maquina": len(entregas), "sem_maquina": len(sem)}}

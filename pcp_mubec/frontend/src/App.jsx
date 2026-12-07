@@ -2747,21 +2747,66 @@ function TabMaquinas() {
   const [gerenciar, setGerenciar] = useState(false);
   const [ordem, setOrdem] = useState({ chave: 'entrega', dir: 'asc' });
   const [busca, setBusca] = useState('');
+  // "Iniciadas sem laminadora": a lista fica fixa durante o uso (a OP não some ao receber a máquina);
+  // só muda ao clicar em Atualizar.
+  const [semLista, setSemLista] = useState([]);
+  const [vinc, setVinc] = useState({});
+  const [distribuindo, setDistribuindo] = useState(false);
 
-  const carregar = async () => {
+  const carregar = async (reiniciarLista = true) => {
     setLoading(true);
-    try { setDados(await api('/api/maquinas/painel')); }
+    try {
+      const d = await api('/api/maquinas/painel');
+      setDados(d);
+      if (reiniciarLista) { setSemLista(d.sem_maquina); setVinc({}); }
+    }
     catch (e) { alert(e.message); }
     finally { setLoading(false); }
   };
-  useEffect(() => { carregar(); }, []);
+  useEffect(() => { carregar(true); }, []);
 
   const mover = async (op_id, tipo, mid) => {
     try {
       await api('/api/maquinas/atribuir', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ atribuicoes: [{ op_id, [tipo + '_id']: mid }] }) });
-      carregar();
+      carregar(false);
     } catch (e) { alert(e.message); }
+  };
+
+  const valorSem = (o, tipo) => (vinc[o.op_id] && (tipo + '_id') in vinc[o.op_id] ? vinc[o.op_id][tipo + '_id'] : o[tipo + '_id']) ?? null;
+  const vincularSem = async (op_id, tipo, mid) => {
+    try {
+      await api('/api/maquinas/atribuir', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ atribuicoes: [{ op_id, [tipo + '_id']: mid }] }) });
+      setVinc(prev => ({ ...prev, [op_id]: { ...prev[op_id], [tipo + '_id']: mid } }));
+      carregar(false);
+    } catch (e) { alert('Erro ao vincular: ' + e.message); }
+  };
+  // Preenche só o que falta (cortadora e laminadora), equilibrando as OPs entre as máquinas.
+  const distribuirSem = async () => {
+    const alvo = semLista.filter(o => !valorSem(o, 'cortadora') || !valorSem(o, 'laminadora'));
+    if (alvo.length === 0) return;
+    if (!confirm(`Distribuir automaticamente ${alvo.length} OP${alvo.length > 1 ? 's' : ''} entre as cortadoras e laminadoras ativas?\n\nSó entram as máquinas que ainda estão vazias; o que você já escolheu fica como está.`)) return;
+    setDistribuindo(true);
+    try {
+      const r = await api('/api/maquinas/sugestao', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ op_ids: alvo.map(o => o.op_id) }) });
+      const atribuicoes = [], novo = {};
+      alvo.forEach(o => {
+        const sg = r.sugestao[o.op_id]; if (!sg) return;
+        const a = { op_id: o.op_id };
+        if (!valorSem(o, 'cortadora') && sg.cortadora_id) a.cortadora_id = sg.cortadora_id;
+        if (!valorSem(o, 'laminadora') && sg.laminadora_id) a.laminadora_id = sg.laminadora_id;
+        if (Object.keys(a).length > 1) { atribuicoes.push(a); novo[o.op_id] = { ...vinc[o.op_id], ...a }; }
+      });
+      if (atribuicoes.length) {
+        await api('/api/maquinas/atribuir', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ atribuicoes }) });
+        setVinc(prev => ({ ...prev, ...novo }));
+        carregar(false);
+      }
+    } catch (e) { alert('Erro: ' + e.message); }
+    finally { setDistribuindo(false); }
   };
 
   const baixar = async (url, nomeFallback) => {
@@ -2897,7 +2942,7 @@ function TabMaquinas() {
     <section>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
         <h2 style={{ margin: 0 }}>Máquinas</h2>
-        <button style={BTN_CONTORNO} onClick={carregar}>Atualizar</button>
+        <button style={BTN_CONTORNO} onClick={() => carregar(true)}>Atualizar</button>
         <button style={BTN_CONTORNO} onClick={() => setGerenciar(true)}>Gerenciar máquinas</button>
         <button style={BTN_VERDE} onClick={() => baixar('/api/maquinas/folhas', 'folhas_maquinas.xlsx')}
           title="Um Excel com uma aba por cortadora e laminadora que tem OPs">
@@ -2939,29 +2984,61 @@ function TabMaquinas() {
         </div>
       ))}
 
-      {dados.sem_maquina.length > 0 && (
-        <div style={{ marginBottom: 24 }}>
-          <h3 style={{ margin: '0 0 8px', color: '#8A2C0D' }}>Iniciadas sem laminadora ({dados.sem_maquina.length})</h3>
-          <p style={{ fontSize: 12, color: '#4D5556', margin: '0 0 8px' }}>
-            A folha foi impressa sem vincular, ou a OP é anterior ao controle de máquinas. Escolha a laminadora.
-          </p>
-          <div style={{ overflowX: 'auto' }}>
-            <table>
-              <thead><tr><th>OP</th><th>Item</th><th style={{ textAlign: 'right' }}>Qtd</th><th>Entrega</th><th>Laminadora</th></tr></thead>
-              <tbody>
-                {dados.sem_maquina.map(o => (
-                  <tr key={o.op_id}>
-                    <td><strong>{o.op_id}</strong></td><td>{o.descricao}</td>
-                    <td style={{ textAlign: 'right' }}>{fmtNum(o.quantidade)}</td><td>{fmtData(o.entrega)}</td>
-                    <td><SelectMaquina valor={null} opcoes={ativas('laminadora')} onChange={v => v && mover(o.op_id, 'laminadora', v)} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {semLista.length > 0 && (() => {
+        const lista = preparar(semLista);
+        const carga = Object.fromEntries(dados.maquinas.map(m => [m.id, m.total_ops]));
+        const pend = semLista.filter(o => !valorSem(o, 'laminadora')).length;
+        const thS = { cursor: 'pointer', userSelect: 'none' };
+        const cab = (k, l, extra) => (
+          <th style={{ ...thS, ...extra }} onClick={() => clicarOrdem(k)} title="Clique para ordenar">
+            {l}<SetaOrdenacao ativo={ordem.chave === k} dir={ordem.dir} />
+          </th>
+        );
+        return (
+          <div style={{ marginBottom: 24 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', margin: '0 0 6px' }}>
+              <h3 style={{ margin: 0, color: pend > 0 ? '#8A2C0D' : '#1E7A52' }}>
+                Iniciadas sem laminadora ({pend} pendente{pend === 1 ? '' : 's'} de {semLista.length})
+              </h3>
+              <button style={BTN_VERDE} disabled={distribuindo || pend === 0 && semLista.every(o => valorSem(o, 'cortadora'))}
+                onClick={distribuirSem}
+                title="Preenche cortadora e laminadora das OPs que ainda estão sem máquina, equilibrando a carga">
+                {distribuindo ? 'Distribuindo…' : 'Distribuir automaticamente'}
+              </button>
+            </div>
+            <p style={{ fontSize: 12, color: '#4D5556', margin: '0 0 8px' }}>
+              A folha foi impressa sem vincular, ou a OP é anterior ao controle de máquinas. Escolha a cortadora e a laminadora de cada OP:
+              o vínculo é salvo na hora, e a OP continua nesta lista (com ✓) até você clicar em Atualizar.
+            </p>
+            <div style={{ overflowX: 'auto' }}>
+              <table>
+                <thead><tr>
+                  {cab('op_id', 'OP')}{cab('descricao', 'Item')}{cab('quantidade', 'Qtd', { textAlign: 'right' })}{cab('entrega', 'Entrega')}
+                  <th>Cortadora</th><th>Laminadora</th><th />
+                </tr></thead>
+                <tbody>
+                  {lista.map(o => {
+                    const feita = !!valorSem(o, 'laminadora');
+                    return (
+                      <tr key={o.op_id} style={{ background: feita ? '#EAF8F1' : undefined }}>
+                        <td><strong>{o.op_id}</strong></td><td>{o.descricao}</td>
+                        <td style={{ textAlign: 'right' }}>{fmtNum(o.quantidade)}</td>
+                        <td style={{ color: o.entrega && o.entrega < hoje() ? '#8A2C0D' : undefined }}>{o.entrega ? fmtData(o.entrega) : '—'}</td>
+                        <td><SelectMaquina valor={valorSem(o, 'cortadora')} opcoes={ativas('cortadora')} carga={carga} width={140}
+                          onChange={v => vincularSem(o.op_id, 'cortadora', v)} /></td>
+                        <td><SelectMaquina valor={valorSem(o, 'laminadora')} opcoes={ativas('laminadora')} carga={carga}
+                          onChange={v => vincularSem(o.op_id, 'laminadora', v)} /></td>
+                        <td style={{ color: '#1E7A52', fontWeight: 700 }}>{feita ? '✓' : ''}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      )}
-      {gerenciar && <ModalGerenciarMaquinas maquinas={dados.maquinas} onFechar={() => { setGerenciar(false); carregar(); }} />}
+        );
+      })()}
+      {gerenciar && <ModalGerenciarMaquinas maquinas={dados.maquinas} onFechar={() => { setGerenciar(false); carregar(true); }} />}
     </section>
   );
 }
