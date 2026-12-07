@@ -8,9 +8,9 @@
   const SELO = { 'Encontrar solução': 'contorno-alerta', 'Em andamento': '', 'Resolvido': 'ok', 'Recusado': 'preto' };
   // Sem login, Desfazer e Apagar aparecem para quem escolheu o nome Norma ou Rian (decisão de 11/11)
   const PODE_DESFAZER = ['norma', 'rian'];
-  const MOTIVO_ROMANEIO = { 'Material errado': 'Erro de separação', 'Quantidade faltando': 'Erro de separação', 'Quantidade a mais': 'Erro de separação',
-    'Defeito / qualidade': 'Produto com possível defeito', 'NF de devolução': 'Devolução', 'Avaria no transporte': 'Troca de material' };
-  const MOTIVOS_ROMANEIO = ['Troca de material', 'Devolução', 'Garantia', 'Produto com possível defeito', 'Erro de separação', 'Outro'];
+  const MOTIVO_ROMANEIO = { 'Material errado': 'Erro de Separação', 'Quantidade faltando': 'Erro de Separação', 'Quantidade a mais': 'Erro de Separação',
+    'Defeito / qualidade': 'Produto com Possível Defeito', 'NF de devolução': 'Devolução', 'Avaria no transporte': 'Troca de Material' };
+  const MOTIVOS_ROMANEIO = ['Troca de Material', 'Devolução', 'Garantia', 'Produto com Possível Defeito', 'Erro de Separação', 'Outro'];
 
   let el, st;
   const ehAberto = (c) => ABERTOS.includes(c.status);
@@ -288,12 +288,70 @@
   }
 
   // ------------------------------------------------------------------
-  // Romaneio (prévia preenchida pelo caso, imprimir/salvar PDF)
-  // ------------------------------------------------------------------
+  // Romaneio (prévia preenchida pelo caso, imprimir/salvar PDF) — modelo "Romaneio · Retirada de material"
+  const RODAPE_ROMANEIO = 'MUBEC Ind. e Com. Ltda.  ·  Rua Murta do Campo, 705  ·  CEP 03210-010  ·  São Paulo/SP  ·  (11) 2271-2900  ·  mubec.com.br';
+  const nfPonto = (n) => (/^\d{4,}$/.test(String(n || '').trim()) ? String(n).trim().replace(/\B(?=(\d{3})+(?!\d))/g, '.') : String(n || '').trim());
+
+  // d: { nf, dataRetirada (dd/mm/aaaa), cliente, contato, telefone, endereco, itens: [{qtd, un, descricao}], motivos: [[nome, marcado]], outro, obs, logo }
+  function htmlRomaneio(d) {
+    const caixa = (on) => `<span class="cx">${on ? 'X' : ''}</span>`;
+    const linhas = d.itens.slice();
+    while (linhas.length < 10) linhas.push(null);
+    const trs = linhas.map((i, n) => `<tr><td class="c">${i ? String(n + 1).padStart(2, '0') : ''}</td><td class="c b">${i ? esc(i.qtd) : ''}</td><td class="c">${i ? esc(i.un) : ''}</td><td class="b">${i ? esc(i.descricao) : ''}</td><td class="c">${caixa(false)}</td></tr>`).join('');
+    const mot = d.motivos.map(([m, on]) => `<td>${caixa(on)}<span${on ? ' class="b"' : ''}>${esc(m)}${m === 'Outro' ? ': ' + (on && d.outro ? `<u>${esc(d.outro)}</u>` : '<span class="cz">____________________</span>') : ''}</span></td>`);
+    const grade = [0, 3].map((k) => `<tr>${mot.slice(k, k + 3).join('')}</tr>`).join('');
+    return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Romaneio NF ${esc(d.nf)}</title>
+<style>
+@page{size:A4;margin:15mm 15mm 18mm 15mm}
+*{box-sizing:border-box}
+body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0;font-size:10pt}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+td,th{border:.5pt solid #000;padding:1.2mm 1.9mm;vertical-align:middle;text-align:left;font-weight:normal}
+.sem td{border:none}
+.rot{display:block;font-size:7pt;font-weight:bold;color:#5C6566;letter-spacing:.05em;margin-bottom:.5mm}
+.v{font-weight:bold;font-size:10.5pt}.vg{font-weight:bold;font-size:14pt}
+.faixa{background:#000;color:#fff;font-size:8.5pt;font-weight:bold;letter-spacing:.06em;padding:1.4mm 2.4mm;border:none;margin-top:3.5mm}
+.c{text-align:center}.b{font-weight:bold}
+.it th{font-size:7.5pt;font-weight:bold;letter-spacing:.05em;text-align:center;border-bottom:1.5pt solid #000}
+.it td{border-color:#717C7D;border-width:.4pt;height:7mm;font-size:10pt}
+.cx{display:inline-block;width:4mm;height:4mm;border:.7pt solid #000;text-align:center;line-height:3.6mm;font-size:9pt;font-weight:bold;vertical-align:middle}
+.mot td{border:none;font-size:10pt;padding:1.6mm 1.9mm}.mot .cx{margin-right:2.2mm}
+.cz{color:#5C6566}
+.obs td{height:26mm;vertical-align:top;white-space:pre-wrap;font-size:10pt}
+.ass td{border:none;padding:0 3mm;vertical-align:bottom}
+.ass .lin{border-top:.7pt solid #000;margin-top:15mm;padding-top:1mm;font-size:7.5pt;font-weight:bold;letter-spacing:.04em}
+.ass .lin small{display:block;font-weight:normal;color:#5C6566;font-size:7.5pt;letter-spacing:0}
+.rod{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:7.5pt;color:#5C6566;border-top:.5pt solid #717C7D;padding-top:1.5mm}
+tr{page-break-inside:avoid}
+</style></head><body>
+<table class="sem"><tr><td style="width:50%;vertical-align:bottom"><img src="${d.logo}" alt="MUBEC" style="height:12mm"></td>
+<td style="text-align:right;vertical-align:bottom"><div style="font-size:22pt;font-weight:bold;letter-spacing:.08em;line-height:1.05">ROMANEIO</div><div style="font-size:8.5pt;color:#5C6566">Retirada de material</div></td></tr></table>
+<div style="border-bottom:1.5pt solid #000;margin:1mm 0 4mm"></div>
+<table><tr><td style="width:28%"><span class="rot">NOTA FISCAL Nº</span><span class="vg">${esc(d.nf)}</span></td>
+<td style="width:28%"><span class="rot">DATA DA RETIRADA</span><span class="vg">${esc(d.dataRetirada)}</span></td>
+<td><span class="rot">EMITENTE</span><span class="vg">MUBEC Ind. e Com. Ltda.</span></td></tr></table>
+<table class="sem"><tr><td class="faixa">DADOS DO CLIENTE</td></tr></table>
+<table><tr><td colspan="3"><span class="rot">CLIENTE</span><span class="v">${esc(d.cliente)}</span></td></tr>
+<tr><td style="width:50%"><span class="rot">CONTATO</span><span class="v">${esc(d.contato)}</span></td><td colspan="2"><span class="rot">TELEFONE</span><span class="v">${esc(d.telefone)}</span></td></tr>
+<tr><td colspan="3"><span class="rot">ENDEREÇO</span><span class="v">${esc(d.endereco).replace(/\n/g, '<br>')}</span></td></tr></table>
+<table class="sem"><tr><td class="faixa">ITENS</td></tr></table>
+<table class="it"><colgroup><col style="width:8%"><col style="width:11%"><col style="width:9%"><col style="width:63%"><col style="width:9%"></colgroup>
+<tr><th>ITEM</th><th>QTD.</th><th>UN.</th><th>DESCRIÇÃO</th><th>CONF.</th></tr>${trs}</table>
+<table class="sem"><tr><td class="faixa">MOTIVO DA ENTREGA</td></tr></table>
+<table class="mot"><colgroup><col style="width:33%"><col style="width:34%"><col style="width:33%"></colgroup>${grade}</table>
+<table class="sem"><tr><td class="faixa">OBSERVAÇÕES</td></tr></table>
+<table class="obs"><tr><td>${esc(d.obs)}</td></tr></table>
+<table class="ass"><colgroup><col style="width:47%"><col style="width:6%"><col style="width:47%"></colgroup><tr>
+<td><div class="lin">RESPONSÁVEL MUBEC<small>Nome legível e data</small></div></td><td></td><td><div class="lin">CLIENTE<small>Nome legível e data</small></div></td></tr></table>
+<div class="rod">${RODAPE_ROMANEIO}</div>
+<script>window.onload=function(){window.print();}<\/script></body></html>`;
+  }
+
   async function romaneio(c) {
     const itens = (await FL.api('GET', `/api/v2/posvenda/${c.id}/itens`, null, { silencioso: true })) || [];
     const motivo = MOTIVO_ROMANEIO[c.problema] || 'Outro';
-    const itensTxt = itens.map((i) => `${FL.num(i.quantidade, (i.quantidade || 0) % 1 ? 2 : 0)} ${i.unidade || ''} · ${i.codigo || ''} · ${i.descricao || ''}`.trim()).join('\n');
+    // uma linha por item: quantidade | unidade | descrição
+    const itensTxt = itens.map((i) => `${FL.num(i.quantidade, (i.quantidade || 0) % 1 ? 2 : 0)} | ${String(i.unidade || '').toUpperCase()} | ${String(i.descricao || '').toUpperCase()}`).join('\n');
     FL.gaveta({ sobre: 'PRÉVIA · DADOS VÊM DO CASO ' + c.numero, titulo: 'Romaneio', botao: 'Imprimir / salvar PDF', cancelar: 'Fechar', semAutor: true, largura: 560,
       html: `<div class="campo"><label for="rmData">Data da retirada</label><input id="rmData" type="date" value="${FL.somarDias(st.hoje, 1)}"></div>
         <div class="campo"><label for="rmCliente">Cliente</label><input id="rmCliente" type="text" value="${esc(c.cliente || '')}"></div>
@@ -301,26 +359,23 @@
           <div class="campo"><label for="rmTel">Telefone</label><input id="rmTel" type="text" value="${esc(c.telefone || '')}"></div></div>
         <div class="campo"><label for="rmNf">Nota fiscal</label><input id="rmNf" type="text" value="${esc(c.nf || 'Verbal')}"></div>
         <div class="campo"><label for="rmEnd">Endereço</label><textarea id="rmEnd" rows="2">${esc(c.endereco || '')}</textarea></div>
-        <div class="campo"><label for="rmItens">Itens (um por linha)</label><textarea id="rmItens" rows="6">${esc(itensTxt)}</textarea></div>
-        <div class="campo"><span class="rot">Motivo</span><div class="chips">${MOTIVOS_ROMANEIO.map((m) => `<label class="chip" style="cursor:pointer"><input type="checkbox" value="${esc(m)}" ${m === motivo ? 'checked' : ''}> ${esc(m)}</label>`).join('')}</div></div>`,
+        <div class="campo"><label for="rmItens">Itens (um por linha: quantidade | unidade | descrição)</label><textarea id="rmItens" rows="6">${esc(itensTxt)}</textarea></div>
+        <div class="campo"><span class="rot">Motivo</span><div class="chips">${MOTIVOS_ROMANEIO.map((m) => `<label class="chip" style="cursor:pointer"><input type="checkbox" value="${esc(m)}" ${m === motivo ? 'checked' : ''}> ${esc(m)}</label>`).join('')}</div></div>
+        <div class="campo"><label for="rmOutro">Se “Outro”, qual?</label><input id="rmOutro" type="text"></div>
+        <div class="campo"><label for="rmObs">Observações</label><textarea id="rmObs" rows="3"></textarea></div>`,
       aoSalvar: async (g) => {
         const v = (id) => g.querySelector(id).value;
         const endereco = v('#rmEnd').trim();
         if (endereco !== (c.endereco || '')) FL.api('PUT', `/api/v2/posvenda/${c.id}`, { endereco }, { silencioso: true }).then(() => carregar());
-        const marcados = [...g.querySelectorAll('input[type=checkbox]')].map((x) => [x.value, x.checked]);
-        const linhas = v('#rmItens').split('\n').map((x) => x.trim()).filter(Boolean);
+        const motivos = [...g.querySelectorAll('input[type=checkbox]')].map((x) => [x.value, x.checked]);
+        const lista = v('#rmItens').split('\n').map((x) => x.trim()).filter(Boolean).map((l) => {
+          const p = l.split('|').map((x) => x.trim());
+          return p.length >= 3 ? { qtd: p[0], un: p[1], descricao: p.slice(2).join(' | ') } : { qtd: '', un: '', descricao: l };
+        });
         const w = window.open('', '_blank');
         if (!w) { g.erro('O navegador bloqueou a janela de impressão. Permita pop-ups para este site.'); return false; }
-        w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Romaneio ${esc(c.numero)}</title>
-          <style>body{font-family:Arial,sans-serif;margin:32px;color:#000}h1{font-size:22px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:12px}td,th{border:1px solid #000;padding:6px 8px;font-size:13px;text-align:left;vertical-align:top}.x{display:inline-block;width:14px;height:14px;border:1px solid #000;text-align:center;line-height:14px;font-size:12px;margin-right:6px}.mot span{display:inline-block;margin:4px 16px 4px 0;font-size:13px}.ass{margin-top:48px;border-top:1px solid #000;width:60%;padding-top:4px;font-size:12px}</style></head><body>
-          <h1>Romaneio · MUBEC</h1><div style="font-size:12px">Caso ${esc(c.numero)} · emitido em ${FL.data(st.hoje)}</div>
-          <table><tr><th style="width:24%">Data da retirada</th><td>${FL.data(v('#rmData')) || ''}</td></tr><tr><th>Cliente</th><td>${esc(v('#rmCliente'))}</td></tr>
-          <tr><th>Contato</th><td>${esc(v('#rmContato'))}</td></tr><tr><th>Telefone</th><td>${esc(v('#rmTel'))}</td></tr><tr><th>Nota fiscal</th><td>${esc(v('#rmNf'))}</td></tr>
-          <tr><th>Endereço</th><td>${esc(endereco).replace(/\n/g, '<br>')}</td></tr></table>
-          <table><tr><th>Itens</th></tr>${(linhas.length ? linhas : ['']).map((l) => `<tr><td>${esc(l) || '&nbsp;'}</td></tr>`).join('')}</table>
-          <div class="mot" style="margin-top:12px"><b style="font-size:13px">Motivo:</b><br>${marcados.map(([m, on]) => `<span><span class="x">${on ? 'X' : ''}</span>${esc(m)}</span>`).join('')}</div>
-          <div class="ass">Quem retirou (nome e assinatura)</div><div class="ass">MUBEC</div>
-          <script>window.onload=function(){window.print();}<\/script></body></html>`);
+        w.document.write(htmlRomaneio({ nf: nfPonto(v('#rmNf')), dataRetirada: FL.data(v('#rmData')) || '', cliente: v('#rmCliente'), contato: v('#rmContato'),
+          telefone: v('#rmTel'), endereco, itens: lista, motivos, outro: v('#rmOutro').trim(), obs: v('#rmObs'), logo: location.origin + '/static/mubec-logo-preto.png' }));
         w.document.close();
         return true;
       } });
