@@ -2417,8 +2417,8 @@ def debug_schema(session: Session = Depends(get_session)):
 
 # ---------------------------------------------------------------------
 # Backup — só leitura, não altera nada no banco nem nos PDFs.
-# Gera um .zip com uma cópia consistente do banco (API de backup do
-# SQLite, segura mesmo com o sistema em uso) + todos os PDFs guardados
+# Gera um .zip com uma cópia consistente do banco do FlowLog e do banco do PCP
+# (pcp.db) (API de backup do SQLite, segura mesmo com o sistema em uso) + todos os PDFs guardados
 # (menos os temporários de prévia). O zip é montado numa pasta temporária
 # fora do volume /data e apagado logo depois do download.
 # ---------------------------------------------------------------------
@@ -2449,11 +2449,31 @@ def _gerar_backup_zip():
             destino.close()
             origem.close()
 
+        # Banco do PCP (pcp.db): mesma técnica, só leitura + API de backup do SQLite.
+        # Não guarda senha nem login (a do MegaERP fica no banco do FlowLog). Se a cópia
+        # falhar, o backup inteiro falha de propósito: melhor um erro visível do que um
+        # .zip que parece completo e não traz o PCP.
+        copia_pcp = None
+        origem_pcp = os.path.abspath(str(pcp_main.DB_PATH))
+        if os.path.exists(origem_pcp):
+            copia_pcp = os.path.join(pasta_tmp, "pcp.db")
+            o = sqlite3.connect(f"file:{origem_pcp}?mode=ro", uri=True, timeout=30)
+            d = sqlite3.connect(copia_pcp)
+            try:
+                o.backup(d)
+                if d.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    raise RuntimeError("A cópia do banco do PCP não passou na verificação de integridade.")
+            finally:
+                d.close()
+                o.close()
+
         carimbo = agora_brasil().strftime("%Y-%m-%d_%H%M")
         nome_zip = f"flowlog_backup_{carimbo}.zip"
         caminho_zip = os.path.join(pasta_tmp, nome_zip)
         with zipfile.ZipFile(caminho_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.write(copia_banco, "flowlog.db")
+            if copia_pcp:
+                zf.write(copia_pcp, "pcp.db")
             if os.path.isdir(PASTA_PDFS):
                 for raiz, pastas, arquivos in os.walk(PASTA_PDFS):
                     pastas[:] = [p for p in pastas if not (raiz == PASTA_PDFS and p == "tmp")]
@@ -2461,6 +2481,8 @@ def _gerar_backup_zip():
                         completo = os.path.join(raiz, arquivo)
                         zf.write(completo, os.path.join("pdfs", os.path.relpath(completo, PASTA_PDFS)))
         os.remove(copia_banco)
+        if copia_pcp:
+            os.remove(copia_pcp)
     except Exception:
         _apagar_pasta_temporaria(pasta_tmp)
         raise

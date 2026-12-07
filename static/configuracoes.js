@@ -471,7 +471,7 @@
     return `<div class="fl-duas">
       <div style="display:flex;flex-direction:column;gap:20px">
         <section class="fl-secao forte"><div><h2 style="font-size:20px">Baixar backup agora</h2>
-          <p>Todos os dados e PDFs (.zip).</p></div>
+          <p>Dados do FlowLog e do PCP (flowlog.db e pcp.db) e PDFs, num .zip.</p></div>
           ${st.senhaDefinida ? `<div class="campo"><label for="cfgSenhaBackup">Senha de administrador</label>
             <input id="cfgSenhaBackup" type="password" autocomplete="current-password" placeholder="Digite a senha">
             </div>
