@@ -2745,6 +2745,8 @@ function TabMaquinas() {
   const [dados, setDados] = useState(null);
   const [loading, setLoading] = useState(false);
   const [gerenciar, setGerenciar] = useState(false);
+  const [ordem, setOrdem] = useState({ chave: 'entrega', dir: 'asc' });
+  const [busca, setBusca] = useState('');
 
   const carregar = async () => {
     setLoading(true);
@@ -2786,8 +2788,42 @@ function TabMaquinas() {
     </div>
   );
 
+  const COLS_OPS = [
+    { k: 'op_id', l: 'OP' },
+    { k: 'descricao', l: 'Item' },
+    { k: 'quantidade', l: 'Qtd', dir: 'right' },
+    { k: 'entrega', l: 'Entrega' },
+    { k: 'atribuida_em', l: 'Na máquina desde' },
+    { k: 'situacao', l: 'Situação' },
+  ];
+  const situacaoOp = (o) => (o.laminacao_iniciada ? 'Em laminação' : 'A iniciar');
+  const clicarOrdem = (k) => setOrdem(o => (o.chave === k ? { chave: k, dir: o.dir === 'asc' ? 'desc' : 'asc' } : { chave: k, dir: 'asc' }));
+
+  // filtra pela busca e ordena (vazios sempre por último, em qualquer direção)
+  const preparar = (ops) => {
+    const q = busca.trim().toLowerCase();
+    const lista = ops.map(o => ({ ...o, situacao: situacaoOp(o) })).filter(o => !q ||
+      String(o.op_id).includes(q) || String(o.item_codigo || '').includes(q) ||
+      (o.descricao || '').toLowerCase().includes(q));
+    const f = ordem.dir === 'asc' ? 1 : -1;
+    return lista.sort((x, y) => {
+      const vx = x[ordem.chave], vy = y[ordem.chave];
+      const nx = vx == null || vx === '', ny = vy == null || vy === '';
+      if (nx && ny) return x.op_id - y.op_id;
+      if (nx) return 1;
+      if (ny) return -1;
+      const c = (typeof vx === 'number' && typeof vy === 'number') ? vx - vy
+        : String(vx).localeCompare(String(vy), 'pt-BR', { numeric: true, sensitivity: 'base' });
+      return c !== 0 ? c * f : x.op_id - y.op_id;
+    });
+  };
+
   const Cartao = ({ m }) => {
     const outras = ativas(m.tipo).filter(x => x.id !== m.id);
+    const ops = preparar(m.ops);
+    const th = { padding: '4px 6px', fontSize: 11, textAlign: 'left', cursor: 'pointer', userSelect: 'none',
+      color: '#4D5556', borderBottom: '1px solid #D9DCDC', whiteSpace: 'nowrap', background: 'transparent' };
+    const td = { padding: '5px 6px', fontSize: 12, borderTop: '1px solid #EEF0F0', verticalAlign: 'middle' };
     return (
       <div style={{ border: '1px solid #D9DCDC', borderRadius: '0 18px 0 18px', padding: 14,
         background: m.ativa ? '#fff' : '#F4F5F5', opacity: m.ativa ? 1 : 0.6 }}>
@@ -2809,23 +2845,50 @@ function TabMaquinas() {
           <div style={{ height: 4, background: m.total_ops === 0 ? '#E3E6E6' : '#48D597',
             width: `${Math.min(100, m.total_ops * 20)}%` }} />
         </div>
-        {m.ops.length === 0 ? <div style={{ fontSize: 12, color: '#717C7D' }}>Nenhuma OP</div> : m.ops.map(o => (
-          <div key={o.op_id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12,
-            padding: '5px 0', borderTop: '1px solid #EEF0F0' }}>
-            <strong>{o.op_id}</strong>
-            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={o.descricao}>{o.descricao}</span>
-            <span>{fmtNum(o.quantidade)}</span>
-            {o.entrega && <span style={{ color: o.entrega < hoje() ? '#8A2C0D' : '#4D5556' }} title="Entrega do pedido">{fmtData(o.entrega)}</span>}
-            {m.tipo !== 'trefila' && (
-              <select value="" onChange={e => { if (e.target.value) mover(o.op_id, m.tipo, e.target.value === 'x' ? null : Number(e.target.value)); }}
-                style={{ width: 24, padding: 0, border: '1px solid #D9DCDC', borderRadius: 4, fontSize: 12 }} title="Mover ou tirar da máquina">
-                <option value="">⋯</option>
-                {outras.map(x => <option key={x.id} value={x.id}>Mover p/ {x.nome}</option>)}
-                <option value="x">Tirar desta máquina</option>
-              </select>
-            )}
+        {m.ops.length === 0 ? <div style={{ fontSize: 12, color: '#717C7D' }}>Nenhuma OP</div>
+          : ops.length === 0 ? <div style={{ fontSize: 12, color: '#717C7D' }}>Nenhuma OP com “{busca}”</div> : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr>
+                  {COLS_OPS.map(c => (
+                    <th key={c.k} onClick={() => clicarOrdem(c.k)} style={{ ...th, textAlign: c.dir || 'left' }}
+                      title="Clique para ordenar">
+                      {c.l}<SetaOrdenacao ativo={ordem.chave === c.k} dir={ordem.dir} />
+                    </th>
+                  ))}
+                  {m.tipo !== 'trefila' && <th style={{ ...th, cursor: 'default' }} />}
+                </tr>
+              </thead>
+              <tbody>
+                {ops.map(o => (
+                  <tr key={o.op_id}>
+                    <td style={{ ...td, fontWeight: 700 }}>{o.op_id}</td>
+                    <td style={{ ...td, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      title={`${o.item_codigo ? o.item_codigo + ' · ' : ''}${o.descricao}`}>{o.descricao}</td>
+                    <td style={{ ...td, textAlign: 'right' }}>{fmtNum(o.quantidade)}</td>
+                    <td style={{ ...td, whiteSpace: 'nowrap', color: o.entrega && o.entrega < hoje() ? '#8A2C0D' : '#4D5556',
+                      fontWeight: o.entrega && o.entrega < hoje() ? 700 : 400 }}>{o.entrega ? fmtData(o.entrega) : '—'}</td>
+                    <td style={{ ...td, whiteSpace: 'nowrap', color: '#4D5556' }}>{o.atribuida_em ? fmtData(o.atribuida_em.slice(0, 10)) : '—'}</td>
+                    <td style={{ ...td, whiteSpace: 'nowrap' }}>
+                      <span style={{ color: o.laminacao_iniciada ? '#1E7A52' : '#4D5556', fontWeight: o.laminacao_iniciada ? 700 : 400 }}>{o.situacao}</span>
+                    </td>
+                    {m.tipo !== 'trefila' && (
+                      <td style={td}>
+                        <select value="" onChange={e => { if (e.target.value) mover(o.op_id, m.tipo, e.target.value === 'x' ? null : Number(e.target.value)); }}
+                          style={{ width: 24, padding: 0, border: '1px solid #D9DCDC', borderRadius: 4, fontSize: 12 }} title="Mover ou tirar da máquina">
+                          <option value="">⋯</option>
+                          {outras.map(x => <option key={x.id} value={x.id}>Mover p/ {x.nome}</option>)}
+                          <option value="x">Tirar desta máquina</option>
+                        </select>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        ))}
+        )}
       </div>
     );
   };
@@ -2848,11 +2911,29 @@ function TabMaquinas() {
         <Kpi valor={dados.totais.sem_maquina} rotulo="OPs iniciadas sem laminadora" destaque={dados.totais.sem_maquina > 0} />
       </div>
 
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 16, flexWrap: 'wrap' }}>
+        <input placeholder="Buscar OP / item / descrição…" value={busca} onChange={e => setBusca(e.target.value)}
+          style={{ padding: '6px 10px', borderRadius: 4, border: '1px solid #D9DCDC', width: 240, fontSize: 13 }} />
+        <label style={{ fontSize: 12, color: '#4D5556', display: 'flex', alignItems: 'center', gap: 6 }}>
+          Ordenar por
+          <select value={ordem.chave} onChange={e => setOrdem(o => ({ ...o, chave: e.target.value }))}
+            style={{ padding: '5px 8px', borderRadius: 4, border: '1px solid #D9DCDC', fontSize: 13 }}>
+            {COLS_OPS.map(c => <option key={c.k} value={c.k}>{c.l}</option>)}
+          </select>
+        </label>
+        <button style={{ ...BTN_CONTORNO, padding: '5px 12px' }}
+          onClick={() => setOrdem(o => ({ ...o, dir: o.dir === 'asc' ? 'desc' : 'asc' }))}
+          title="Inverter a ordem">
+          {ordem.dir === 'asc' ? 'Crescente ▲' : 'Decrescente ▼'}
+        </button>
+        <span style={{ fontSize: 12, color: '#717C7D' }}>Vale para todas as máquinas; também dá para clicar no cabeçalho da lista.</span>
+      </div>
+
       {TIPOS_MAQUINA.map(t => (
         <div key={t.tipo} style={{ marginBottom: 24 }}>
           <h3 style={{ margin: '0 0 8px' }}>{t.titulo}{t.sub && <span style={{ fontSize: 12, fontWeight: 400, color: '#4D5556', marginLeft: 8 }}>{t.sub}</span>}</h3>
           <div style={{ display: 'grid', gap: 12,
-            gridTemplateColumns: t.tipo === 'trefila' ? '1fr' : 'repeat(auto-fill, minmax(280px, 1fr))' }}>
+            gridTemplateColumns: t.tipo === 'trefila' ? '1fr' : 'repeat(auto-fill, minmax(460px, 1fr))' }}>
             {por(t.tipo).filter(m => m.ativa || m.total_ops > 0).map(m => <Cartao key={m.id} m={m} />)}
           </div>
         </div>

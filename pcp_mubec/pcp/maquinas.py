@@ -192,7 +192,7 @@ def painel(con) -> dict:
     maquinas = listar(con)
     por_maq: dict[int, list[dict]] = {m["id"]: [] for m in maquinas}
     rows = con.execute(f"""
-        SELECT om.maquina_id, op.op_id, COALESCE(i.descricao,''), op.quantidade, op.acabamento, om.atribuida_em,
+        SELECT om.maquina_id, op.op_id, COALESCE(i.descricao,''), op.quantidade, op.acabamento, om.atribuida_em, op.item_codigo,
                (SELECT sentido FROM eventos_etapa e WHERE e.op_id=op.op_id AND e.etapa='Laminação'
                   AND e.destino_item_codigo IS NULL ORDER BY e.rowid DESC LIMIT 1)
         FROM op_maquinas om
@@ -201,10 +201,10 @@ def painel(con) -> dict:
         WHERE {_ATIVA_SQL}
         ORDER BY om.atribuida_em, op.op_id""").fetchall()
     entregas: dict[int, str | None] = {}
-    for mid, oid, desc, qtd, acab, quando, lam in rows:
+    for mid, oid, desc, qtd, acab, quando, item, lam in rows:
         if oid not in entregas:
             entregas[oid] = entrega_da_op(con, oid)
-        por_maq[mid].append({"op_id": oid, "descricao": desc, "quantidade": qtd, "acabamento": acab,
+        por_maq[mid].append({"op_id": oid, "item_codigo": item, "descricao": desc, "quantidade": qtd, "acabamento": acab,
                              "atribuida_em": quando, "entrega": entregas[oid],
                              "laminacao_iniciada": lam == "iniciado"})
     saida = []
