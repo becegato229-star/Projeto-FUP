@@ -527,14 +527,26 @@ def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: 
     e gera um .xlsx equivalente à folha em papel.
     """
     import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
 
     wb = openpyxl.Workbook()
     ws = wb.active
+    _escrever_aba(ws, linhas_dados, colunas_proc, data_ref, titulo, com_maquinas)
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _nome_aba(titulo: str) -> str:
     # Caracteres inválidos em nome de aba do Excel: / \ ? * [ ] :
-    titulo_aba = re.sub(r'[\\/\?\*\[\]:]', '-', titulo) if titulo else "Folha"
-    ws.title = titulo_aba[:31]
+    return (re.sub(r'[\\/\?\*\[\]:]', '-', titulo) if titulo else "Folha")[:31]
+
+
+def _escrever_aba(ws, linhas_dados: list, colunas_proc: list, data_ref: date, titulo: str = "",
+                  com_maquinas: bool = False) -> None:
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    ws.title = _nome_aba(titulo)
 
     fill_header = PatternFill("solid", fgColor="1E293B")
     font_header = Font(bold=True, color="FFFFFF", size=10)
@@ -620,15 +632,17 @@ def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: 
 
     ws.freeze_panes = f"A{linha_inicio_dados}"
 
-    buf = BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
-
 
 def gerar_folha_principal_xlsx(con, op_ids: List[int], data_ref: date = None) -> bytes:
     """Versão Excel da folha principal (LAM + DOBRA), com as máquinas vinculadas à OP."""
-    from pcp.maquinas import vinculos_de_varias
     data_ref = data_ref or date.today()
+    linhas = _linhas_principal(con, list(op_ids))
+    return _build_xlsx(linhas, COLUNAS_PRINCIPAL, data_ref, titulo="FOLHA DE PRODUÇÃO", com_maquinas=True)
+
+
+def _linhas_principal(con, op_ids: List[int]) -> list:
+    """Linhas da folha principal (LAM + DOBRA) com as máquinas de cada OP."""
+    from pcp.maquinas import vinculos_de_varias
     vinculos = vinculos_de_varias(con, list(op_ids))
     linhas = []
     for op_id in op_ids:
@@ -646,7 +660,51 @@ def gerar_folha_principal_xlsx(con, op_ids: List[int], data_ref: date = None) ->
         linhas.append((op["quantidade"], op["descricao"],
                        _fmt_data(op["data_laminacao"]), celulas, op["op_id"],
                        None, None, op.get("entrega"), vinculos.get(op["op_id"], {})))
-    return _build_xlsx(linhas, COLUNAS_PRINCIPAL, data_ref, titulo="FOLHA DE PRODUÇÃO", com_maquinas=True)
+    return linhas
+
+
+def gerar_folha_maquina_xlsx(con, maquina_id: int, data_ref: date = None) -> bytes:
+    """Folha com as OPs que estão na máquina (cortadora, laminadora ou trefila)."""
+    from pcp.maquinas import listar, ops_da_maquina
+    maq = next((m for m in listar(con) if m["id"] == maquina_id), None)
+    if not maq:
+        raise ValueError("Máquina não encontrada.")
+    data_ref = data_ref or date.today()
+    linhas = _linhas_principal(con, ops_da_maquina(con, maquina_id))
+    return _build_xlsx(linhas, COLUNAS_PRINCIPAL, data_ref, titulo=f"FOLHA - {maq['nome'].upper()}",
+                       com_maquinas=True)
+
+
+def gerar_folhas_maquinas_xlsx(con, tipos=("cortadora", "laminadora"), data_ref: date = None) -> bytes:
+    """Um arquivo com uma aba por máquina ativa dos tipos informados (só as que têm OPs)."""
+    import openpyxl
+    from pcp.maquinas import listar, ops_da_maquina
+    data_ref = data_ref or date.today()
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    usados: set[str] = set()
+    for m in listar(con):
+        if m["tipo"] not in tipos:
+            continue
+        ops = ops_da_maquina(con, m["id"])
+        if not ops:
+            continue
+        titulo = f"FOLHA - {m['nome'].upper()}"
+        nome = _nome_aba(m["nome"])
+        n = 2
+        while nome.lower() in usados:
+            nome = f"{_nome_aba(m['nome'])[:28]} {n}"
+            n += 1
+        usados.add(nome.lower())
+        ws = wb.create_sheet()
+        _escrever_aba(ws, _linhas_principal(con, ops), COLUNAS_PRINCIPAL, data_ref, titulo, True)
+        ws.title = nome
+    if not wb.sheetnames:
+        ws = wb.create_sheet("Sem OPs")
+        ws["A1"] = "Nenhuma OP vinculada a máquinas no momento."
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
 
 
 def gerar_folha_processo_xlsx(con, processos, data_ref: date = None,

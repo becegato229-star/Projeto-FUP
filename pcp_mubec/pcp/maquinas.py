@@ -175,6 +175,16 @@ def atribuir(con, atribuicoes: list[dict]) -> dict:
     return {"gravadas": gravadas, "ops": len(atribuicoes)}
 
 
+def ops_da_maquina(con, maquina_id: int) -> list[int]:
+    """OPs que estão na máquina agora (Laminação não concluída), pela entrega mais próxima."""
+    from pcp.op_pedidos import entrega_da_op
+    ids = [r[0] for r in con.execute(
+        f"SELECT om.op_id FROM op_maquinas om WHERE om.maquina_id=? AND {_ATIVA_SQL} "
+        "ORDER BY om.atribuida_em, om.op_id", (maquina_id,))]
+    ent = {i: entrega_da_op(con, i) for i in ids}
+    return sorted(ids, key=lambda i: (ent[i] is None, ent[i] or "", i))
+
+
 def painel(con) -> dict:
     """Dados do dashboard: máquinas com as OPs que estão nelas e as OPs iniciadas sem máquina."""
     from pcp.op_pedidos import entrega_da_op

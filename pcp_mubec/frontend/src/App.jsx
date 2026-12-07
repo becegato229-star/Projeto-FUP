@@ -2740,112 +2740,6 @@ function SelectMaquina({ valor, opcoes, onChange, carga, extra, disabled, width 
   );
 }
 
-// Passo antes de imprimir a folha do dia: escolher cortadora e laminadora de cada OP.
-function ModalAtribuirMaquinas({ ops, onCancelar, onConfirmar, onPular }) {
-  const [carregando, setCarregando] = useState(true);
-  const [maquinas, setMaquinas] = useState([]);
-  const [carga, setCarga] = useState({});
-  const [linhas, setLinhas] = useState({});
-  const [jaVinc, setJaVinc] = useState({});
-  const [salvando, setSalvando] = useState(false);
-
-  const carregar = async () => {
-    setCarregando(true);
-    try {
-      const r = await api('/api/maquinas/sugestao', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ op_ids: ops.map(o => o.op_id) }) });
-      setMaquinas(r.maquinas); setCarga(r.carga || {});
-      const l = {}, j = {};
-      Object.entries(r.sugestao).forEach(([id, v]) => {
-        l[id] = { cortadora_id: v.cortadora_id, laminadora_id: v.laminadora_id };
-        j[id] = { cortadora: !!v.cortadora_ja_vinculada, laminadora: !!v.laminadora_ja_vinculada };
-      });
-      setLinhas(l); setJaVinc(j);
-    } catch (e) { alert(e.message); onCancelar(); }
-    finally { setCarregando(false); }
-  };
-  useEffect(() => { carregar(); }, []);
-
-  const cortadoras = maquinas.filter(m => m.tipo === 'cortadora');
-  const laminadoras = maquinas.filter(m => m.tipo === 'laminadora');
-  // OPs desta tela já contadas na carga quando o vínculo já existia → só somo as novas
-  const extra = (tipo) => {
-    const e = {};
-    ops.forEach(o => {
-      const v = linhas[o.op_id]; if (!v || jaVinc[o.op_id]?.[tipo]) return;
-      const mid = v[tipo + '_id']; if (mid) e[mid] = (e[mid] || 0) + 1;
-    });
-    return e;
-  };
-  const mudar = (id, tipo, mid) => setLinhas(prev => ({ ...prev, [id]: { ...prev[id], [tipo + '_id']: mid } }));
-  const semCort = ops.filter(o => !linhas[o.op_id]?.cortadora_id).length;
-  const semLam = ops.filter(o => !linhas[o.op_id]?.laminadora_id).length;
-
-  const confirmar = async () => {
-    setSalvando(true);
-    try {
-      const atribuicoes = ops.map(o => ({ op_id: o.op_id, ...linhas[o.op_id] }));
-      await api('/api/maquinas/atribuir', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ atribuicoes }) });
-      await onConfirmar();
-    } catch (e) { alert('Erro ao vincular: ' + e.message); setSalvando(false); }
-  };
-
-  return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex',
-      alignItems: 'center', justifyContent: 'center', zIndex: 100 }} onClick={onCancelar}>
-      <div style={{ background: '#fff', borderRadius: '0 18px 0 18px', padding: 24, width: 900, maxWidth: '95vw',
-        maxHeight: '88vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
-        <h3 style={{ margin: '0 0 4px' }}>Vincular máquinas às OPs</h3>
-        <p style={{ margin: '0 0 14px', fontSize: 13, color: '#4D5556' }}>
-          Cada OP passa pela trefila (única), por uma cortadora e por uma laminadora. A sugestão distribui as OPs
-          pelas máquinas com menos OPs; troque o que precisar.
-        </p>
-        {carregando ? <p>Carregando…</p> : (
-          <>
-            <div style={{ overflowX: 'auto' }}>
-              <table>
-                <thead><tr>
-                  <th>OP</th><th>Item</th><th style={{ textAlign: 'right' }}>Qtd</th><th>Trefila</th><th>Cortadora</th><th>Laminadora</th>
-                </tr></thead>
-                <tbody>
-                  {ops.map(o => (
-                    <tr key={o.op_id}>
-                      <td><strong>{o.op_id}</strong></td>
-                      <td style={{ maxWidth: 280 }}>{o.descricao}</td>
-                      <td style={{ textAlign: 'right' }}>{fmtNum(o.quantidade)}</td>
-                      <td style={{ color: '#4D5556' }}>{maquinas.find(m => m.tipo === 'trefila')?.nome || '—'}</td>
-                      <td><SelectMaquina valor={linhas[o.op_id]?.cortadora_id} opcoes={cortadoras} carga={carga}
-                        extra={extra('cortadora')} onChange={v => mudar(o.op_id, 'cortadora', v)} /></td>
-                      <td><SelectMaquina valor={linhas[o.op_id]?.laminadora_id} opcoes={laminadoras} carga={carga}
-                        extra={extra('laminadora')} onChange={v => mudar(o.op_id, 'laminadora', v)} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {(semCort > 0 || semLam > 0) && (
-              <p style={{ fontSize: 12, color: '#8A2C0D', margin: '10px 0 0' }}>
-                {semCort > 0 && `${semCort} OP${semCort > 1 ? 's' : ''} sem cortadora. `}
-                {semLam > 0 && `${semLam} OP${semLam > 1 ? 's' : ''} sem laminadora.`}
-              </p>
-            )}
-            <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
-              <button style={BTN_VERDE} disabled={salvando} onClick={confirmar}>
-                {salvando ? 'Gerando…' : 'Vincular e gerar Excel'}
-              </button>
-              <button style={BTN_CONTORNO} disabled={salvando} onClick={carregar}>Redistribuir automaticamente</button>
-              <button style={BTN_CONTORNO} disabled={salvando} onClick={onPular}>Gerar sem vincular</button>
-              <button style={{ ...BTN_CONTORNO, marginLeft: 'auto', borderColor: '#D9DCDC', color: '#4D5556' }}
-                disabled={salvando} onClick={onCancelar}>Cancelar</button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
 // Dashboard das máquinas
 function TabMaquinas() {
   const [dados, setDados] = useState(null);
@@ -2868,6 +2762,18 @@ function TabMaquinas() {
     } catch (e) { alert(e.message); }
   };
 
+  const baixar = async (url, nomeFallback) => {
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(await resp.text());
+      const blob = await resp.blob();
+      const m = /filename="([^"]+)"/.exec(resp.headers.get('Content-Disposition') || '');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = m ? m[1] : nomeFallback; a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (e) { alert('Erro ao gerar a folha: ' + e.message); }
+  };
+
   if (!dados) return <section><h2>Máquinas</h2><p>{loading ? 'Carregando…' : ''}</p></section>;
   const por = (t) => dados.maquinas.filter(m => m.tipo === t);
   const ativas = (t) => por(t).filter(m => m.ativa);
@@ -2885,12 +2791,19 @@ function TabMaquinas() {
     return (
       <div style={{ border: '1px solid #D9DCDC', borderRadius: '0 18px 0 18px', padding: 14,
         background: m.ativa ? '#fff' : '#F4F5F5', opacity: m.ativa ? 1 : 0.6 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
           <strong style={{ fontSize: 15 }}>{m.nome}</strong>
           {!m.ativa && <Selo tipo="neutro">desativada</Selo>}
           <span style={{ marginLeft: 'auto', fontSize: 12, color: '#4D5556' }}>
             {m.total_ops === 0 ? 'livre' : `${m.total_ops} OP${m.total_ops > 1 ? 's' : ''} · ${fmtNum(m.total_quantidade)} pç`}
           </span>
+          {m.total_ops > 0 && (
+            <button style={{ ...BTN_CONTORNO, padding: '3px 10px', fontSize: 12 }}
+              onClick={() => baixar(`/api/maquinas/${m.id}/folha`, `folha_${m.nome}.xlsx`)}
+              title={`Gerar a folha de OPs da ${m.nome}`}>
+              Imprimir folha
+            </button>
+          )}
         </div>
         <div style={{ height: 4, background: '#E3E6E6', marginBottom: 8 }}>
           <div style={{ height: 4, background: m.total_ops === 0 ? '#E3E6E6' : '#48D597',
@@ -2923,6 +2836,10 @@ function TabMaquinas() {
         <h2 style={{ margin: 0 }}>Máquinas</h2>
         <button style={BTN_CONTORNO} onClick={carregar}>Atualizar</button>
         <button style={BTN_CONTORNO} onClick={() => setGerenciar(true)}>Gerenciar máquinas</button>
+        <button style={BTN_VERDE} onClick={() => baixar('/api/maquinas/folhas', 'folhas_maquinas.xlsx')}
+          title="Um Excel com uma aba por cortadora e laminadora que tem OPs">
+          Folhas de todas as máquinas
+        </button>
       </div>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
         <Kpi valor={dados.totais.ops_em_maquina} rotulo="OPs em máquina" />
@@ -3056,20 +2973,90 @@ function TabOPsHoje() {
   const toggleTodos = () =>
     setSelecionados(selecionados.size === filtrado.length ? new Set() : new Set(filtrado.map(o => o.op_id)));
 
-  const [modalMaq, setModalMaq] = useState(null);
+  // Máquinas: cada OP recebe cortadora e laminadora aqui mesmo (a trefila entra sozinha).
+  const [maquinas, setMaquinas] = useState([]);
+  const [carga, setCarga] = useState({});
+  const [sugerindo, setSugerindo] = useState(false);
+  const cortadoras = maquinas.filter(m => m.tipo === 'cortadora' && m.ativa);
+  const laminadoras = maquinas.filter(m => m.tipo === 'laminadora' && m.ativa);
 
-  // Antes de gerar a folha do dia, vincula cada OP às máquinas (cortadora/laminadora).
-  const gerarPDF = () => {
+  const carregarMaquinas = async () => {
+    try {
+      const p = await api('/api/maquinas/painel');
+      setMaquinas(p.maquinas);
+      setCarga(Object.fromEntries(p.maquinas.map(m => [m.id, m.total_ops])));
+    } catch (e) { /* o vínculo é opcional; a tela segue funcionando */ }
+  };
+  useEffect(() => { carregarMaquinas(); }, []);
+
+  const salvarMaquinas = async (atribuicoes) => {
+    await api('/api/maquinas/atribuir', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ atribuicoes }) });
+    carregarMaquinas();
+  };
+
+  const mudarMaquina = async (op_id, tipo, mid) => {
+    const campo = tipo + '_id';
+    const anterior = ops.find(o => o.op_id === op_id)?.[campo] ?? null;
+    setOps(prev => prev.map(o => o.op_id === op_id ? { ...o, [campo]: mid } : o));
+    try { await salvarMaquinas([{ op_id, [campo]: mid }]); }
+    catch (e) {
+      setOps(prev => prev.map(o => o.op_id === op_id ? { ...o, [campo]: anterior } : o));
+      alert('Erro ao vincular: ' + e.message);
+    }
+  };
+
+  // Preenche só o que está vazio, equilibrando as OPs entre as máquinas.
+  const sugerirMaquinas = async () => {
     const alvo = selecionados.size > 0 ? filtrado.filter(o => selecionados.has(o.op_id)) : filtrado;
     if (alvo.length === 0) return;
-    setModalMaq(alvo);
+    setSugerindo(true);
+    try {
+      const r = await api('/api/maquinas/sugestao', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ op_ids: alvo.map(o => o.op_id) }) });
+      const atribuicoes = [];
+      const novo = {};
+      alvo.forEach(o => {
+        const s = r.sugestao[o.op_id]; if (!s) return;
+        const a = { op_id: o.op_id };
+        if (!o.cortadora_id && s.cortadora_id) a.cortadora_id = s.cortadora_id;
+        if (!o.laminadora_id && s.laminadora_id) a.laminadora_id = s.laminadora_id;
+        if (Object.keys(a).length > 1) { atribuicoes.push(a); novo[o.op_id] = a; }
+      });
+      if (atribuicoes.length) {
+        await salvarMaquinas(atribuicoes);
+        setOps(prev => prev.map(o => novo[o.op_id] ? { ...o, ...novo[o.op_id] } : o));
+      }
+    } catch (e) { alert('Erro: ' + e.message); }
+    finally { setSugerindo(false); }
+  };
+
+  const limparMaquinas = async () => {
+    const alvo = (selecionados.size > 0 ? filtrado.filter(o => selecionados.has(o.op_id)) : filtrado)
+      .filter(o => o.cortadora_id || o.laminadora_id);
+    if (alvo.length === 0) return;
+    if (!confirm(`Tirar o vínculo de máquinas de ${alvo.length} OP${alvo.length > 1 ? 's' : ''}?`)) return;
+    try {
+      await salvarMaquinas(alvo.map(o => ({ op_id: o.op_id, cortadora_id: null, laminadora_id: null })));
+      const ids = new Set(alvo.map(o => o.op_id));
+      setOps(prev => prev.map(o => ids.has(o.op_id) ? { ...o, cortadora_id: null, laminadora_id: null } : o));
+    } catch (e) { alert('Erro: ' + e.message); }
+  };
+
+  const gerarPDF = async () => {
+    const alvo = selecionados.size > 0 ? filtrado.filter(o => selecionados.has(o.op_id)) : filtrado;
+    if (alvo.length === 0) return;
+    const semC = alvo.filter(o => !o.cortadora_id).length;
+    const semL = alvo.filter(o => !o.laminadora_id).length;
+    if ((semC > 0 || semL > 0) &&
+        !confirm(`${semC} OP${semC === 1 ? '' : 's'} sem cortadora e ${semL} sem laminadora.\n\nGerar o Excel mesmo assim? (use "Sugerir máquinas" para preencher)`)) return;
+    await executarGeracao(alvo.map(o => o.op_id));
   };
 
   const executarGeracao = async (ids) => {
-    setModalMaq(null);
     setGerandoPdf(true);
     try {
-      // 1. Gera e baixa o PDF
+      // 1. Gera e baixa o Excel (já com as máquinas vinculadas)
       const resp = await fetch('/api/ops/folha-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -3089,6 +3076,7 @@ function TabOPsHoje() {
       });
       if (r.iniciadas > 0) {
         carregar(dataFiltro);
+        carregarMaquinas();
       }
     } catch (e) { alert('Erro: ' + e.message); }
     finally { setGerandoPdf(false); }
@@ -3122,7 +3110,12 @@ function TabOPsHoje() {
           padding: '2px 10px', fontSize: 13, fontWeight: 600 }}>
           {filtrado.length} OPs
         </span>
-        <button onClick={() => carregar(dataFiltro)}>Atualizar</button>
+        <button onClick={() => { carregar(dataFiltro); carregarMaquinas(); }}>Atualizar</button>
+        <button style={BTN_VERDE} disabled={sugerindo || filtrado.length === 0} onClick={sugerirMaquinas}
+          title="Preenche cortadora e laminadora das OPs que estão sem máquina, equilibrando a carga">
+          {sugerindo ? 'Sugerindo…' : `Sugerir máquinas${selecionados.size > 0 ? ` (${selecionados.size})` : ''}`}
+        </button>
+        <button style={BTN_CONTORNO} disabled={filtrado.length === 0} onClick={limparMaquinas}>Limpar máquinas</button>
         <button
           onClick={gerarPDF}
           disabled={gerandoPdf || filtrado.length === 0}
@@ -3135,14 +3128,9 @@ function TabOPsHoje() {
       </div>
       {filtrado.length > 0 && (
         <p style={{ fontSize: 12, color: '#4D5556', marginBottom: 8 }}>
-          Ao gerar o Excel, você vincula as OPs às máquinas e elas são iniciadas no sistema.
+          Escolha a cortadora e a laminadora de cada OP (a trefila entra sozinha). O vínculo é salvo na hora e sai no Excel;
+          ao gerar o Excel, as OPs são iniciadas no sistema.
         </p>
-      )}
-      {modalMaq && (
-        <ModalAtribuirMaquinas ops={modalMaq}
-          onCancelar={() => setModalMaq(null)}
-          onConfirmar={() => executarGeracao(modalMaq.map(o => o.op_id))}
-          onPular={() => executarGeracao(modalMaq.map(o => o.op_id))} />
       )}
 
       {loading ? <p>Carregando...</p> : filtrado.length === 0 ? (
@@ -3172,6 +3160,8 @@ function TabOPsHoje() {
                     {c.label}<SetaOrdenacao ativo={sortKey === c.key} dir={sortDir} />
                   </th>
                 ))}
+                <th>Cortadora</th>
+                <th>Laminadora</th>
               </tr>
             </thead>
             <tbody>
@@ -3198,6 +3188,14 @@ function TabOPsHoje() {
                     </span>
                   </td>
                   <td style={{ color: '#4D5556', fontSize: 13 }}>{fmtData(op.data_fim_etapa)}</td>
+                  <td onClick={e => e.stopPropagation()}>
+                    <SelectMaquina valor={op.cortadora_id} opcoes={cortadoras} carga={carga} width={140}
+                      onChange={v => mudarMaquina(op.op_id, 'cortadora', v)} />
+                  </td>
+                  <td onClick={e => e.stopPropagation()}>
+                    <SelectMaquina valor={op.laminadora_id} opcoes={laminadoras} carga={carga} width={150}
+                      onChange={v => mudarMaquina(op.op_id, 'laminadora', v)} />
+                  </td>
                 </tr>
               ))}
             </tbody>

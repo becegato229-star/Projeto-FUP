@@ -1569,6 +1569,8 @@ async def ops_para_hoje(data: str = None):
            ORDER BY ode.data_inicio""",
         (ref,),
     ).fetchall()
+    from pcp.maquinas import vinculos_de_varias
+    vinc = vinculos_de_varias(con, [r[0] for r in rows])
     con.close()
     return [
         {
@@ -1581,6 +1583,8 @@ async def ops_para_hoje(data: str = None):
             "data_inicio":   r[6],
             "data_fim_etapa":r[7],
             "primeira_etapa":r[8],
+            "cortadora_id":  (vinc.get(r[0], {}).get("cortadora") or {}).get("id"),
+            "laminadora_id": (vinc.get(r[0], {}).get("laminadora") or {}).get("id"),
         }
         for r in rows
     ]
@@ -2998,6 +3002,38 @@ async def maquinas_atribuir(payload: dict):
         raise HTTPException(status_code=400, detail=str(e))
     finally:
         con.close()
+
+
+@app.get("/api/maquinas/folhas")
+async def maquinas_folhas(tipos: str = "cortadora,laminadora"):
+    """Um Excel com uma aba por máquina (só as que têm OPs)."""
+    from pcp.pdf_op import gerar_folhas_maquinas_xlsx
+    from datetime import date as _date
+    lista = tuple(t for t in tipos.split(",") if t in ("trefila", "cortadora", "laminadora"))
+    con = connect()
+    try:
+        xlsx = gerar_folhas_maquinas_xlsx(con, lista or ("cortadora", "laminadora"))
+    finally:
+        con.close()
+    return _xlsx_response(xlsx, f"folhas_maquinas_{_date.today().isoformat()}.xlsx")
+
+
+@app.get("/api/maquinas/{maquina_id}/folha")
+async def maquina_folha(maquina_id: int):
+    """Folha de OPs de uma máquina, em Excel."""
+    from pcp.pdf_op import gerar_folha_maquina_xlsx
+    from pcp import maquinas as mq
+    from datetime import date as _date
+    con = connect()
+    try:
+        nome = next((m["nome"] for m in mq.listar(con) if m["id"] == maquina_id), None)
+        if nome is None:
+            raise HTTPException(status_code=404, detail="Máquina não encontrada.")
+        xlsx = gerar_folha_maquina_xlsx(con, maquina_id)
+    finally:
+        con.close()
+    slug = "".join(c if (c.isascii() and c.isalnum()) else "_" for c in nome.lower())
+    return _xlsx_response(xlsx, f"folha_{slug}_{_date.today().isoformat()}.xlsx")
 
 
 @app.get("/api/ops/{op_id}/maquinas")
