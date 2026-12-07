@@ -24,7 +24,7 @@ from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_CENTER
 
-from pcp.op_pedidos import entrega_da_op
+from pcp.op_pedidos import entrega_da_op, clientes_da_op
 
 # ─── Paleta ──────────────────────────────────────────────────────────────────
 COR_HEADER_BG   = colors.HexColor("#1e293b")
@@ -521,7 +521,7 @@ def gerar_folha_pdf(con, op_ids: List[int], data_ref: date = None) -> bytes:
 # ─── Construção de Excel genérico ────────────────────────────────────────────
 
 def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: str = "",
-                com_maquinas: bool = False) -> bytes:
+                com_maquinas: bool = False, com_cliente: bool = False) -> bytes:
     """
     Recebe linhas já montadas (cada linha = [qtd, nome, data, ...celulas_proc, op_id])
     e gera um .xlsx equivalente à folha em papel.
@@ -530,7 +530,7 @@ def _build_xlsx(linhas_dados: list, colunas_proc: list, data_ref: date, titulo: 
 
     wb = openpyxl.Workbook()
     ws = wb.active
-    _escrever_aba(ws, linhas_dados, colunas_proc, data_ref, titulo, com_maquinas)
+    _escrever_aba(ws, linhas_dados, colunas_proc, data_ref, titulo, com_maquinas, com_cliente)
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -542,7 +542,7 @@ def _nome_aba(titulo: str) -> str:
 
 
 def _escrever_aba(ws, linhas_dados: list, colunas_proc: list, data_ref: date, titulo: str = "",
-                  com_maquinas: bool = False) -> None:
+                  com_maquinas: bool = False, com_cliente: bool = False) -> None:
     from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
     from openpyxl.utils import get_column_letter
 
@@ -561,7 +561,8 @@ def _escrever_aba(ws, linhas_dados: list, colunas_proc: list, data_ref: date, ti
         ws.cell(row=2, column=1, value=_data_cabecalho(data_ref)).font = Font(size=10, color="64748B")
         linha_atual = 4
 
-    cabecalho = (["Quantidade", "Nome do Item", "Data", "Entrega do pedido"]
+    cabecalho = (["Quantidade", "Nome do Item"] + (["Cliente"] if com_cliente else [])
+                 + ["Data", "Entrega do pedido"]
                  + (["Trefila", "Cortadora", "Laminadora"] if com_maquinas else [])) + [ABREV.get(p, p) for p in colunas_proc] + ["OP"]
     for col, titulo_col in enumerate(cabecalho, 1):
         cell = ws.cell(row=linha_atual, column=col, value=titulo_col)
@@ -576,6 +577,7 @@ def _escrever_aba(ws, linhas_dados: list, colunas_proc: list, data_ref: date, ti
         qtd_pedido, qtd_estoque = (linha_dados[5:7] + (None, None))[:2]
         entrega = linha_dados[7] if len(linha_dados) > 7 else None
         maq = (linha_dados[8] if len(linha_dados) > 8 else None) or {}
+        cliente = (linha_dados[9] if len(linha_dados) > 9 else None) or ""
         linha = linha_inicio_dados + i
 
         qtd_valor = qtd
@@ -590,12 +592,15 @@ def _escrever_aba(ws, linhas_dados: list, colunas_proc: list, data_ref: date, ti
         cell_qtd = ws.cell(row=linha, column=1, value=qtd_valor)
         cell_qtd.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         ws.cell(row=linha, column=2, value=nome)
-        ws.cell(row=linha, column=3, value=data_str).alignment = align_center
-        cell_ent = ws.cell(row=linha, column=4, value=_fmt_data(entrega) or "—")
+        col = 3
+        if com_cliente:
+            ws.cell(row=linha, column=col, value=cliente or "—").alignment = Alignment(vertical="center", wrap_text=True)
+            col += 1
+        ws.cell(row=linha, column=col, value=data_str).alignment = align_center
+        cell_ent = ws.cell(row=linha, column=col + 1, value=_fmt_data(entrega) or "—")
         cell_ent.alignment = align_center
         cell_ent.font = Font(bold=True, size=10)
-
-        col = 5
+        col += 2
         if com_maquinas:
             for tipo in ("trefila", "cortadora", "laminadora"):
                 cm = ws.cell(row=linha, column=col, value=(maq.get(tipo) or {}).get("nome") or "—")
@@ -626,7 +631,7 @@ def _escrever_aba(ws, linhas_dados: list, colunas_proc: list, data_ref: date, ti
                 ws.cell(row=linha, column=c).fill = PatternFill("solid", fgColor="F8FAFC")
 
     # Larguras de coluna
-    larguras = [12, 50, 14, 16] + ([14, 14, 14] if com_maquinas else []) + [10] * len(colunas_proc) + [10]
+    larguras = [12, 50] + ([32] if com_cliente else []) + [14, 16] + ([14, 14, 14] if com_maquinas else []) + [10] * len(colunas_proc) + [10]
     for col, largura in enumerate(larguras, 1):
         ws.column_dimensions[get_column_letter(col)].width = largura
 
@@ -637,7 +642,8 @@ def gerar_folha_principal_xlsx(con, op_ids: List[int], data_ref: date = None) ->
     """Versão Excel da folha principal (LAM + DOBRA), com as máquinas vinculadas à OP."""
     data_ref = data_ref or date.today()
     linhas = _linhas_principal(con, list(op_ids))
-    return _build_xlsx(linhas, COLUNAS_PRINCIPAL, data_ref, titulo="FOLHA DE PRODUÇÃO", com_maquinas=True)
+    return _build_xlsx(linhas, COLUNAS_PRINCIPAL, data_ref, titulo="FOLHA DE PRODUÇÃO",
+                       com_maquinas=True, com_cliente=True)
 
 
 def _linhas_principal(con, op_ids: List[int]) -> list:
@@ -659,7 +665,8 @@ def _linhas_principal(con, op_ids: List[int]) -> list:
                 celulas.append("na")
         linhas.append((op["quantidade"], op["descricao"],
                        _fmt_data(op["data_laminacao"]), celulas, op["op_id"],
-                       None, None, op.get("entrega"), vinculos.get(op["op_id"], {})))
+                       None, None, op.get("entrega"), vinculos.get(op["op_id"], {}),
+                       clientes_da_op(con, op["op_id"])))
     return linhas
 
 
@@ -672,7 +679,7 @@ def gerar_folha_maquina_xlsx(con, maquina_id: int, data_ref: date = None) -> byt
     data_ref = data_ref or date.today()
     linhas = _linhas_principal(con, ops_da_maquina(con, maquina_id))
     return _build_xlsx(linhas, COLUNAS_PRINCIPAL, data_ref, titulo=f"FOLHA - {maq['nome'].upper()}",
-                       com_maquinas=True)
+                       com_maquinas=True, com_cliente=True)
 
 
 def gerar_folhas_maquinas_xlsx(con, tipos=("cortadora", "laminadora"), data_ref: date = None) -> bytes:
@@ -697,7 +704,7 @@ def gerar_folhas_maquinas_xlsx(con, tipos=("cortadora", "laminadora"), data_ref:
             n += 1
         usados.add(nome.lower())
         ws = wb.create_sheet()
-        _escrever_aba(ws, _linhas_principal(con, ops), COLUNAS_PRINCIPAL, data_ref, titulo, True)
+        _escrever_aba(ws, _linhas_principal(con, ops), COLUNAS_PRINCIPAL, data_ref, titulo, True, True)
         ws.title = nome
     if not wb.sheetnames:
         ws = wb.create_sheet("Sem OPs")

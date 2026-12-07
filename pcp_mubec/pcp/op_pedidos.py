@@ -70,3 +70,13 @@ def entrega_da_op(con, op_id: int) -> str | None:
         if p["data_entrega"]:
             return p["data_entrega"]
     return None
+
+
+def clientes_da_op(con, op_id: int) -> str:
+    """Nome(s) do cliente dos pedidos vinculados, sem repetição, na ordem de entrega."""
+    nomes: list[str] = []
+    for p in pedidos_da_op(con, op_id):
+        n = (p.get("cliente") or "").strip()
+        if n and n not in nomes:
+            nomes.append(n)
+    return " / ".join(nomes)
