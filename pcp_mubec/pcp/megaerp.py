@@ -150,9 +150,14 @@ def _nomes_clientes(con, codigos: set[int]) -> dict[int, str]:
     return {cod: nome for cod, nome in rows if nome}
 
 
+# Quantas semanas já passadas ainda aparecem no gráfico (só com pedido não faturado).
+SEMANAS_ATRASADAS = 4
+
+
 def vendas_semanais(con, dias: int = 45) -> tuple[list[dict], dict[str, list[dict]]]:
     """Agrupa os itens buscados AO VIVO na API por semana de entrega
-    (segunda–sexta), mantendo só semana atual em diante. Retorna
+    (segunda–sexta): semana atual em diante + semanas passadas com pedido ainda não
+    faturado (marcadas como "atrasada"). Retorna
     (semanas, detalhe) — `detalhe["<segunda-YYYY-MM-DD>|<produto>"]` traz a
     lista de pedidos que compõem aquela barra, para o drill-down no front."""
     itens = _buscar_itens_ge_3000(dias)
@@ -171,16 +176,21 @@ def vendas_semanais(con, dias: int = 45) -> tuple[list[dict], dict[str, list[dic
         except Exception:
             continue
         inicio = (dt - timedelta(days=dt.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
-        if inicio < inicio_semana_atual:
-            continue
+        atrasada = inicio < inicio_semana_atual
+        if atrasada:
+            # Semana que já passou: só entra o que AINDA NÃO FOI FATURADO (segue pendente de
+            # produção/entrega) e só até SEMANAS_ATRASADAS semanas para trás.
+            if it["status_pedido"] == "faturado" or inicio < inicio_semana_atual - timedelta(weeks=SEMANAS_ATRASADAS):
+                continue
         fim = inicio + timedelta(days=4)
         key = inicio.strftime("%Y-%m-%d")
 
         if key not in semanas:
             semanas[key] = {
                 "key": key,
-                "label": f"{inicio.strftime('%d/%m')}-{fim.strftime('%d/%m')}",
+                "label": f"{inicio.strftime('%d/%m')}-{fim.strftime('%d/%m')}" + (" (atrasada)" if atrasada else ""),
                 "ordem": key,
+                "atrasada": atrasada,
             }
         semanas[key][it["produto"]] = semanas[key].get(it["produto"], 0) + (it["quantidade"] or 0)
 
