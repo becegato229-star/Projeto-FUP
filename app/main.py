@@ -40,6 +40,24 @@ from .rotas_novo import router as router_novo, usuario_atual
 from .models import BackupRegistro
 
 app = FastAPI(title="FlowLog (self-hosted)")
+
+# --- Acesso: porteira (login Google / chave de API). Ver app/auth.py ---
+from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
+from .auth import Porteira, router as router_auth  # noqa: E402
+# Ordem importa: a Porteira é adicionada primeiro (fica "por dentro") e a
+# SessionMiddleware depois (fica "por fora"), para a sessão já existir quando
+# a Porteira conferir o login.
+app.add_middleware(Porteira)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=os.environ.get("SESSION_SECRET", "troque-este-segredo-em-producao"),
+    session_cookie="flowlog_sessao",
+    max_age=60 * 60 * 24 * 30,  # 30 dias: a pessoa loga uma vez e quase não repete
+    same_site="lax",
+    https_only=True,
+)
+app.include_router(router_auth)
+
 app.include_router(router_novo)
 from .rotas_pedidos import router as router_pedidos  # noqa: E402
 app.include_router(router_pedidos)
