@@ -265,6 +265,9 @@
     el.addEventListener('touchstart', (e) => mostrar(e.touches[0] ? Object.assign({}, e.touches[0], { target: e.target }) : e), { passive: true });
   }
 
+  // Gráficos reaproveitados por outras telas (Perfect Delivery)
+  FL.grafico = { colunas, linhaPct, barrasH, tile, tabela };
+
   FL.telas.dashboard = {
     montar: async function (alvo) {
       el = alvo;

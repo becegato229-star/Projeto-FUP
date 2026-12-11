@@ -413,6 +413,7 @@
     { id: 'pcp-estoque', nome: 'Consulta de Estoque', href: '/pcp/estoque-view', sub: true, icone: '<circle cx="11" cy="11" r="6"></circle><path d="m20 20-4.5-4.5"></path>' }
   ];
   const MENU2 = [
+    { id: 'perfect-delivery', nome: 'Perfect Delivery', icone: '<circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path>' },
     { id: 'dashboard', nome: 'Dashboard', icone: '<path d="M4 20V10M10 20V4M16 20v-7M2 20h20"></path>' },
     { id: 'configuracoes', nome: 'Configurações', icone: '<circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"></path>' }
   ];

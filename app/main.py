@@ -53,6 +53,8 @@ from .rotas_posvenda import router as router_posvenda  # noqa: E402
 app.include_router(router_posvenda)
 from .rotas_dashboard import router as router_dashboard  # noqa: E402
 app.include_router(router_dashboard)
+from .rotas_perfect import router as router_perfect  # noqa: E402
+app.include_router(router_perfect)
 from .rotas_canhotos import router as router_canhotos  # noqa: E402
 app.include_router(router_canhotos)
 from .rotas_mega import router as router_mega  # noqa: E402
