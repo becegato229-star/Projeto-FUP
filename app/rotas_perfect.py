@@ -10,7 +10,8 @@ Regras (definidas pelo Guilherme; contexto "Pedidos atrasados e adiantados"):
   5. Prazo dado ao cliente = data de entrega − data de emissão do pedido.
   6. Clientes agrupados pelo nome (filiais com o mesmo nome contam juntas).
   7. Pedido sem NF (em aberto) fica fora. Pedido cancelado fica fora. NF cancelada ou fora da planilha não conta.
-  8. Clientes excluídos: lista em Configurações (chave `perfect_clientes_fora`), por trecho do nome.
+  8. Clientes excluídos: lista editável na tela (chave `perfect_clientes_fora`), por trecho do nome;
+   sem lista salva vale o padrão `CLIENTES_FORA_PADRAO`.
 A data de entrega é a prometida (`data_entrega_prevista`); a "nova data" negociada depois NÃO entra.
 """
 import json
@@ -35,6 +36,9 @@ from .rotas_novo import exigir_senha
 router = APIRouter(prefix="/api/v2/perfect-delivery")
 
 CHAVE_FORA = "perfect_clientes_fora"
+# Pedido do Guilherme (arquivo de contexto): valem enquanto ninguém salvar outra lista na tela.
+# São trechos do nome (sem maiúsculas/acentos), não nomes inteiros.
+CLIENTES_FORA_PADRAO = ["Kingspan", "Isoeste", "Trael", "Itaipu Transformadores"]
 ATRASO_MIN = 1          # diferença >= 1 dia corrido
 ADIANTADO_MIN = 2       # diferença <= -2 dias corridos
 MIN_PEDIDOS_MES = 10    # mês com menos pedidos fica fora da linha
@@ -81,6 +85,8 @@ def dias_mostrados(tipo: str, entrega: date, nf: date, uteis: bool) -> int:
 
 def clientes_fora(session: Session) -> List[str]:
     c = session.get(Configuracao, CHAVE_FORA)
+    if c is None or c.valor is None:
+        return list(CLIENTES_FORA_PADRAO)
     try:
         lista = json.loads(c.valor) if c and c.valor else []
     except ValueError:
