@@ -196,6 +196,11 @@ def ultimo_numero_conhecido(session: Session) -> int:
     return max([n for n in nums if n] or [0])
 
 
+def codigos_dos_itens(itens: list) -> Optional[str]:
+    """Códigos dos itens (formato de `resumir`), sem repetir, separados por vírgula."""
+    return ",".join(sorted({str(i["codigo"]) for i in itens if i.get("codigo") is not None})) or None
+
+
 def _guardar(session: Session, numero: int, dados: Optional[dict], erro: Optional[str]) -> str:
     """Devolve 'ok', 'inexistente' ou 'erro'. Erro nunca apaga o último dado bom."""
     agora = datetime.utcnow()
@@ -219,9 +224,14 @@ def _guardar(session: Session, numero: int, dados: Optional[dict], erro: Optiona
     linha.consultado_em, linha.erro, linha.erro_em = agora, None, None
     session.add(linha)
     ped = session.get(Pedido, chave)   # Perfect Delivery: a condição de pagamento acompanha o pedido
-    if ped is not None and dados.get("condicao_pagamento") and ped.condicao_pagamento != dados["condicao_pagamento"]:
-        ped.condicao_pagamento = dados["condicao_pagamento"]
-        session.add(ped)
+    if ped is not None:
+        if dados.get("condicao_pagamento") and ped.condicao_pagamento != dados["condicao_pagamento"]:
+            ped.condicao_pagamento = dados["condicao_pagamento"]
+            session.add(ped)
+        codigos = codigos_dos_itens(json.loads(dados.get("itens_json") or "[]"))   # filtro de revenda
+        if codigos and ped.codigos_itens != codigos:
+            ped.codigos_itens = codigos
+            session.add(ped)
     session.commit()
     return "ok"
 

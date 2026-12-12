@@ -14,6 +14,8 @@ Regras (definidas pelo Guilherme; contexto "Pedidos atrasados e adiantados"):
    sem lista salva vale o padrão `CLIENTES_FORA_PADRAO`.
 9. Pedidos à vista ficam fora: a condição de pagamento vem do Mega (`condicaoPagamento`); os códigos tratados
    como à vista são escolhidos na tela (chave `perfect_a_vista`). Pedido sem condição conhecida entra.
+10. Filtro de revenda: "item de revenda" = item com tipo Revenda no cadastro de itens do PCP. Os itens de
+   cada pedido vêm do Mega, das notas de venda e da carteira. Pedido sem item conhecido só aparece em "todos".
 A data de entrega é a prometida (`data_entrega_prevista`); a "nova data" negociada depois NÃO entra.
 """
 import json
@@ -31,7 +33,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from .database import get_session
-from .models import Configuracao, NotaFiscalPedido, Pedido
+from .models import Configuracao, ItemFaturado, MegaPedido, NotaFiscalPedido, Pedido, PedidoItem
 from .rotas_dashboard import _inicio_periodo
 from .fuso import hoje_brasil
 from .rotas_novo import exigir_senha
@@ -146,6 +148,47 @@ def _pedidos_faturados(session: Session) -> list:
     return out
 
 
+def codigos_revenda() -> set:
+    """Códigos marcados como Revenda no cadastro de itens do PCP. Sem PCP disponível: vazio."""
+    try:
+        from pcp.db import connect
+        con = connect()
+        try:
+            linhas = con.execute("SELECT codigo FROM itens WHERE LOWER(TRIM(tipo)) = 'revenda'").fetchall()
+        finally:
+            con.close()
+    except Exception:
+        return set()
+    return {str(linha[0]) for linha in linhas}
+
+
+def itens_por_pedido(session: Session) -> dict:
+    """{número do pedido: códigos dos itens}, juntando tudo o que o FlowLog sabe de cada pedido."""
+    out = defaultdict(set)
+    for numero, codigos in session.exec(select(Pedido.numero_pedido, Pedido.codigos_itens)).all():
+        if codigos:
+            out[numero].update(codigos.split(","))
+    for numero, texto in session.exec(select(MegaPedido.numero_pedido, MegaPedido.itens_json)).all():
+        try:
+            out[numero].update(str(i["codigo"]) for i in json.loads(texto or "[]") if i.get("codigo") is not None)
+        except (ValueError, TypeError, AttributeError):
+            continue
+    for numero, codigo in session.exec(select(PedidoItem.numero_pedido, PedidoItem.codigo_item)).all():
+        if codigo:
+            out[numero].add(str(codigo))
+    # notas de venda: a planilha não traz o pedido, liga pela NF (a da API já vem com o pedido)
+    da_nf = defaultdict(set)
+    for n in session.exec(select(NotaFiscalPedido)).all():
+        if not n.cancelada:
+            da_nf[str(n.nf).strip()].add(n.numero_pedido)
+    for nf, numero, codigo in session.exec(select(ItemFaturado.nf, ItemFaturado.numero_pedido, ItemFaturado.codigo_item)).all():
+        if not codigo:
+            continue
+        for p in ([numero] if numero else da_nf.get(str(nf).strip(), ())):
+            out[p].add(str(codigo))
+    return {k: v for k, v in out.items() if v}
+
+
 def _faixa(valor: int, faixas) -> str:
     for ini, fim, nome in faixas:
         if ini <= valor <= fim:
@@ -236,12 +279,16 @@ def _bloco(tipo: str, todos: list, uteis: bool) -> dict:
     }
 
 
-def calcular(session: Session, periodo: str = "tudo", uteis: bool = False, hoje: Optional[date] = None) -> dict:
+def calcular(session: Session, periodo: str = "tudo", uteis: bool = False, hoje: Optional[date] = None,
+             revenda: str = "todos") -> dict:
     hoje = hoje or hoje_brasil()
     fora = [_norm(x) for x in clientes_fora(session)]
     ini = None if periodo == "tudo" else _inicio_periodo(periodo, hoje)
     vista = {_norm(c) for c in codigos_a_vista(session)}
-    todos, excluidos, a_vista, sem_condicao = [], 0, 0, 0
+    todos, excluidos, a_vista, sem_condicao, sem_itens = [], 0, 0, 0, 0
+    de_revenda, itens = set(), {}
+    if revenda in ("com", "sem"):
+        de_revenda, itens = codigos_revenda(), itens_por_pedido(session)
     for x in _pedidos_faturados(session):
         if ini and x["entrega"] < ini:
             continue
@@ -254,12 +301,20 @@ def calcular(session: Session, periodo: str = "tudo", uteis: bool = False, hoje:
         if any(f in nome for f in fora):
             excluidos += 1
             continue
+        if revenda in ("com", "sem"):
+            codigos = itens.get(x["pedido"])
+            if not codigos:
+                sem_itens += 1
+                continue
+            if bool(codigos & de_revenda) != (revenda == "com"):
+                continue
         x["grupo"] = nome
         x["tipo"] = classificar(diferenca_corridos(x["entrega"], x["data_nf"]))
         todos.append(x)
     dif = lambda x: diferenca_corridos(x["entrega"], x["data_nf"])  # noqa: E731
     return {
         "pedidos": len(todos), "excluidos": excluidos, "a_vista": a_vista, "sem_condicao": sem_condicao, "periodo": periodo, "uteis": uteis,
+        "revenda": revenda, "sem_itens": sem_itens, "itens_revenda": len(de_revenda),
         "no_prazo": sum(1 for x in todos if x["tipo"] == "no_prazo"),
         "no_dia": sum(1 for x in todos if dif(x) == 0),
         "um_dia_antes": sum(1 for x in todos if dif(x) == -1),
@@ -275,10 +330,11 @@ def calcular(session: Session, periodo: str = "tudo", uteis: bool = False, hoje:
 def perfect_delivery(
     periodo: str = Query("tudo"),
     uteis: bool = Query(False),
+    revenda: str = Query("todos"),
     session: Session = Depends(get_session),
     _ok: None = Depends(exigir_senha),
 ):
-    return calcular(session, periodo, uteis)
+    return calcular(session, periodo, uteis, revenda=revenda)
 
 
 class ClientesFora(BaseModel):
@@ -353,7 +409,8 @@ def _gravar_progresso(engine, dados: dict) -> None:
 
 def preencher_condicoes(engine, cliente=None) -> dict:
     """Lê do Mega, em janelas de 15 dias (por data de emissão), os pedidos faturados e faturados em parte
-    e grava a condição de pagamento nos pedidos que o FlowLog já tem. Não cria nem apaga pedido."""
+    e grava a condição de pagamento e os códigos dos itens nos pedidos que o FlowLog já tem. Não cria nem apaga pedido."""
+    from .megaerp_pedidos import codigos_dos_itens, resumir
     if cliente is None:
         from .megaerp_pedidos import Cliente
         cliente = Cliente()
@@ -378,8 +435,15 @@ def preencher_condicoes(engine, cliente=None) -> dict:
                 for pd in pedidos:
                     cond = str(pd.get("condicaoPagamento") or "").strip()[:20]
                     ped = s.get(Pedido, str(pd.get("codigo"))) if pd.get("codigo") is not None else None
-                    if ped is not None and cond and ped.condicao_pagamento != cond:
-                        ped.condicao_pagamento = cond
+                    if ped is None:
+                        continue
+                    codigos = codigos_dos_itens(json.loads(resumir(pd)["itens_json"]))
+                    mudou = False
+                    if cond and ped.condicao_pagamento != cond:
+                        ped.condicao_pagamento, mudou = cond, True
+                    if codigos and ped.codigos_itens != codigos:
+                        ped.codigos_itens, mudou = codigos, True
+                    if mudou:
                         s.add(ped)
                         gravados += 1
                 s.commit()

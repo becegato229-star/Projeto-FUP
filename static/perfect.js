@@ -4,6 +4,7 @@
   const FL = window.FL;
   const esc = FL.esc;
   const G = () => FL.grafico; // gráficos do Dashboard (carregado antes)
+  const REVENDA = [['todos', 'Todos'], ['com', 'Com revenda'], ['sem', 'Sem revenda']];
   const PERIODOS = [['tudo', 'Tudo'], ['mes', 'Este mês'], ['3m', '3 meses'], ['6m', '6 meses'], ['ano', 'Este ano']];
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const COR = { atrasados: '#d33a2c', adiantados: '#1baf7a' };
@@ -70,6 +71,9 @@
         ${d.excluidos ? `<br>${FL.plural(d.excluidos, 'pedido', 'pedidos')} de clientes fora da análise.` : ''}
         ${d.a_vista ? `<br>${FL.plural(d.a_vista, 'pedido à vista fora', 'pedidos à vista fora')} da análise (pela condição de pagamento do Mega).` : ''}
         ${d.sem_condicao ? `<br>${FL.plural(d.sem_condicao, 'pedido', 'pedidos')} sem condição de pagamento conhecida (entram na análise) — use "Pedidos à vista › Buscar condições no Mega".` : ''}
+        ${d.revenda !== 'todos' ? `<br>Mostrando só pedidos <b>${d.revenda === 'com' ? 'com' : 'sem'} item de revenda</b> (tipo "Revenda" no cadastro de itens do PCP; um item de revenda no pedido já basta para ele contar como "com").` : ''}
+        ${d.revenda !== 'todos' && !d.itens_revenda ? '<br><b>Atenção:</b> não há nenhum item marcado como Revenda no cadastro do PCP.' : ''}
+        ${d.sem_itens ? `<br>${FL.plural(d.sem_itens, 'pedido', 'pedidos')} sem itens conhecidos ficaram fora deste filtro — use "Pedidos à vista › Buscar condições no Mega", que também traz os itens.` : ''}
         ${d.de ? `<br>Entregas de ${FL.data(d.de)} a ${FL.data(d.ate)}.` : ''}</div></section>`;
   }
 
@@ -79,6 +83,7 @@
       <div class="fl-acoes-topo" style="flex-wrap:wrap">
         <div class="seg" role="group" aria-label="Período" style="grid-template-columns:repeat(5,auto)">${PERIODOS.map((p) => `<button type="button" data-periodo="${p[0]}" aria-pressed="${p[0] === st.periodo}">${p[1]}</button>`).join('')}</div>
         <div class="seg" role="group" aria-label="Contagem" style="grid-template-columns:repeat(2,auto)"><button type="button" data-contagem="corridos" aria-pressed="${!st.uteis}">Dias corridos</button><button type="button" data-contagem="uteis" aria-pressed="${st.uteis}">Dias úteis</button></div>
+        <div class="seg" role="group" aria-label="Revenda" style="grid-template-columns:repeat(3,auto)">${REVENDA.map((r) => `<button type="button" data-revenda="${r[0]}" aria-pressed="${r[0] === st.revenda}">${r[1]}</button>`).join('')}</div>
         <button type="button" class="btn sec" data-fora>Clientes fora da análise</button>
         <button type="button" class="btn sec" data-vista>Pedidos à vista</button></div></div>`;
     const abas = FL.htmlAbas([
@@ -89,7 +94,7 @@
 
   async function carregar() {
     st.d = null; desenhar();
-    const r = await FL.api('GET', `/api/v2/perfect-delivery?periodo=${st.periodo}&uteis=${st.uteis}`, null, { senha: true });
+    const r = await FL.api('GET', `/api/v2/perfect-delivery?periodo=${st.periodo}&uteis=${st.uteis}&revenda=${st.revenda}`, null, { senha: true });
     if (r) st.d = r;
     desenhar();
   }
@@ -163,6 +168,7 @@
       if (!t) return;
       if (t.dataset.aba) { st.aba = t.dataset.aba; st.aberto = new Set(); st.todos = false; desenhar(); return; }
       if (t.dataset.periodo) { st.periodo = t.dataset.periodo; carregar(); return; }
+      if (t.dataset.revenda) { st.revenda = t.dataset.revenda; st.aberto = new Set(); st.todos = false; carregar(); return; }
       if (t.dataset.contagem) { st.uteis = t.dataset.contagem === 'uteis'; carregar(); return; }
       if ('fora' in t.dataset) { abrirForaDaAnalise(); return; }
       if ('vista' in t.dataset) { abrirAVista(); return; }
@@ -185,7 +191,7 @@
   FL.telas['perfect-delivery'] = {
     montar: async function (alvo) {
       el = alvo;
-      st = { aba: 'atrasados', periodo: 'tudo', uteis: false, d: null, aberto: new Set(), todos: false, ordem: { col: 'qtd', dir: -1 } };
+      st = { aba: 'atrasados', periodo: 'tudo', uteis: false, revenda: 'todos', d: null, aberto: new Set(), todos: false, ordem: { col: 'qtd', dir: -1 } };
       ligarEventos();
       await carregar();
     }

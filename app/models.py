@@ -54,6 +54,7 @@ class Pedido(SQLModel, table=True):
     uf: Optional[str] = None                     # "U.F." do Dashboard de vendas (pela NF)
     municipio: Optional[str] = None              # "Município" do Dashboard de vendas (pela NF)
     condicao_pagamento: Optional[str] = None     # código da condição de pagamento do Mega (ex.: "30", "30B"); Perfect Delivery
+    codigos_itens: Optional[str] = None         # códigos dos itens do pedido no Mega, separados por vírgula
 
     updated_at: datetime = Field(default_factory=datetime.utcnow)
 
