@@ -12,14 +12,17 @@ Regras (definidas pelo Guilherme; contexto "Pedidos atrasados e adiantados"):
   7. Pedido sem NF (em aberto) fica fora. Pedido cancelado fica fora. NF cancelada ou fora da planilha não conta.
   8. Clientes excluídos: lista editável na tela (chave `perfect_clientes_fora`), por trecho do nome;
    sem lista salva vale o padrão `CLIENTES_FORA_PADRAO`.
+9. Pedidos à vista ficam fora: a condição de pagamento vem do Mega (`condicaoPagamento`); os códigos tratados
+   como à vista são escolhidos na tela (chave `perfect_a_vista`). Pedido sem condição conhecida entra.
 A data de entrega é a prometida (`data_entrega_prevista`); a "nova data" negociada depois NÃO entra.
 """
 import json
 import re
 import statistics
+import threading
 import unicodedata
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import List, Optional
 
 import numpy as np
@@ -38,6 +41,12 @@ router = APIRouter(prefix="/api/v2/perfect-delivery")
 CHAVE_FORA = "perfect_clientes_fora"
 # Pedido do Guilherme (arquivo de contexto): valem enquanto ninguém salvar outra lista na tela.
 # São trechos do nome (sem maiúsculas/acentos), não nomes inteiros.
+CHAVE_A_VISTA = "perfect_a_vista"          # códigos de condição de pagamento tratados como "à vista"
+CHAVE_CONDICOES = "perfect_condicoes_ultima"
+JANELA_DIAS = 15
+STATUS_FATURADOS = ("faturado", "faturadoParcial")
+_estado = {"rodando": False}
+_trava = threading.Lock()
 CLIENTES_FORA_PADRAO = ["Kingspan", "Isoeste", "Trael", "Itaipu Transformadores"]
 ATRASO_MIN = 1          # diferença >= 1 dia corrido
 ADIANTADO_MIN = 2       # diferença <= -2 dias corridos
@@ -94,6 +103,23 @@ def clientes_fora(session: Session) -> List[str]:
     return [str(x) for x in lista if str(x).strip()]
 
 
+def _e_texto_a_vista(codigo: str) -> bool:
+    n = _norm(codigo)
+    return "VISTA" in n or n in ("AV", "A V", "AVT")
+
+
+def codigos_a_vista(session: Session) -> List[str]:
+    """Códigos de condição tratados como à vista. Sem lista salva: os que parecem "à vista" pelo texto."""
+    c = session.get(Configuracao, CHAVE_A_VISTA)
+    if c is not None and c.valor is not None:
+        try:
+            return [str(x) for x in json.loads(c.valor)]
+        except ValueError:
+            return []
+    cods = {p.condicao_pagamento for p in session.exec(select(Pedido)).all() if p.condicao_pagamento}
+    return sorted(x for x in cods if _e_texto_a_vista(x))
+
+
 def _pedidos_faturados(session: Session) -> list:
     """Um dict por pedido faturado: entrega prometida, emissão, 1ª NF e dados de agrupamento."""
     nfs = defaultdict(list)
@@ -112,6 +138,7 @@ def _pedidos_faturados(session: Session) -> list:
         out.append({
             "pedido": p.numero_pedido, "cliente": (p.nome_cliente or "").strip() or f"Cliente {p.cod_cliente or '?'}",
             "emissao": p.data_emissao, "entrega": p.data_entrega_prevista,
+            "condicao": (p.condicao_pagamento or "").strip(),
             "nf": primeira.nf, "data_nf": primeira.data_faturamento,
             "outras_nfs": sorted((n.nf for n in lista if n is not primeira), key=_num_nf),
             "transportadora": (p.transportadora_nome or "").strip() or (f"Código {p.cod_transportadora}" if p.cod_transportadora else "Sem transportadora"),
@@ -213,10 +240,16 @@ def calcular(session: Session, periodo: str = "tudo", uteis: bool = False, hoje:
     hoje = hoje or hoje_brasil()
     fora = [_norm(x) for x in clientes_fora(session)]
     ini = None if periodo == "tudo" else _inicio_periodo(periodo, hoje)
-    todos, excluidos = [], 0
+    vista = {_norm(c) for c in codigos_a_vista(session)}
+    todos, excluidos, a_vista, sem_condicao = [], 0, 0, 0
     for x in _pedidos_faturados(session):
         if ini and x["entrega"] < ini:
             continue
+        if x["condicao"] and _norm(x["condicao"]) in vista:
+            a_vista += 1
+            continue
+        if not x["condicao"]:
+            sem_condicao += 1
         nome = _norm(x["cliente"])
         if any(f in nome for f in fora):
             excluidos += 1
@@ -226,7 +259,7 @@ def calcular(session: Session, periodo: str = "tudo", uteis: bool = False, hoje:
         todos.append(x)
     dif = lambda x: diferenca_corridos(x["entrega"], x["data_nf"])  # noqa: E731
     return {
-        "pedidos": len(todos), "excluidos": excluidos, "periodo": periodo, "uteis": uteis,
+        "pedidos": len(todos), "excluidos": excluidos, "a_vista": a_vista, "sem_condicao": sem_condicao, "periodo": periodo, "uteis": uteis,
         "no_prazo": sum(1 for x in todos if x["tipo"] == "no_prazo"),
         "no_dia": sum(1 for x in todos if dif(x) == 0),
         "um_dia_antes": sum(1 for x in todos if dif(x) == -1),
@@ -265,3 +298,113 @@ def gravar_clientes_fora(dados: ClientesFora, session: Session = Depends(get_ses
     session.add(c)
     session.commit()
     return {"clientes_fora": limpos}
+
+
+# ----------------------------------------------------------------------
+# Condição de pagamento: lista, escolha do "à vista" e busca do histórico no Mega
+# ----------------------------------------------------------------------
+def _status_condicoes(session: Session) -> dict:
+    c = session.get(Configuracao, CHAVE_CONDICOES)
+    try:
+        ultima = json.loads(c.valor) if c and c.valor else None
+    except ValueError:
+        ultima = None
+    return {"rodando": _estado["rodando"], "ultima": ultima}
+
+
+@router.get("/condicoes")
+def condicoes(session: Session = Depends(get_session), _ok: None = Depends(exigir_senha)):
+    vista = {_norm(c) for c in codigos_a_vista(session)}
+    contagem = defaultdict(int)
+    nfs = {n.numero_pedido for n in session.exec(select(NotaFiscalPedido)).all() if not n.cancelada and n.data_faturamento}
+    sem = 0
+    for p in session.exec(select(Pedido)).all():
+        if p.numero_pedido not in nfs:
+            continue
+        if p.condicao_pagamento:
+            contagem[p.condicao_pagamento.strip()] += 1
+        else:
+            sem += 1
+    lista = [{"codigo": k, "pedidos": v, "a_vista": _norm(k) in vista} for k, v in sorted(contagem.items(), key=lambda kv: -kv[1])]
+    return {"condicoes": lista, "sem_condicao": sem, **_status_condicoes(session)}
+
+
+class CondicoesVista(BaseModel):
+    codigos: List[str]
+
+
+@router.put("/a-vista")
+def gravar_a_vista(dados: CondicoesVista, session: Session = Depends(get_session), _ok: None = Depends(exigir_senha)):
+    limpos = sorted({re.sub(r"\s+", " ", str(x)).strip()[:20] for x in dados.codigos if str(x).strip()})
+    c = session.get(Configuracao, CHAVE_A_VISTA) or Configuracao(chave=CHAVE_A_VISTA)
+    c.valor, c.atualizado_em = json.dumps(limpos, ensure_ascii=False), datetime.utcnow()
+    session.add(c)
+    session.commit()
+    return {"a_vista": limpos}
+
+
+def _gravar_progresso(engine, dados: dict) -> None:
+    with Session(engine) as s:
+        c = s.get(Configuracao, CHAVE_CONDICOES) or Configuracao(chave=CHAVE_CONDICOES)
+        c.valor, c.atualizado_em = json.dumps(dados, ensure_ascii=False, default=str), datetime.utcnow()
+        s.add(c)
+        s.commit()
+
+
+def preencher_condicoes(engine, cliente=None) -> dict:
+    """Lê do Mega, em janelas de 15 dias (por data de emissão), os pedidos faturados e faturados em parte
+    e grava a condição de pagamento nos pedidos que o FlowLog já tem. Não cria nem apaga pedido."""
+    if cliente is None:
+        from .megaerp_pedidos import Cliente
+        cliente = Cliente()
+    with Session(engine) as s:
+        emissoes = [p.data_emissao for p in s.exec(select(Pedido)).all() if p.data_emissao]
+    if not emissoes:
+        return {"ok": True, "gravados": 0, "janelas": 0, "erros": []}
+    ini_total, hoje = min(emissoes), hoje_brasil()
+    gravados, janelas, erros = 0, 0, []
+    ini = ini_total
+    while ini <= hoje:
+        fim = min(ini + timedelta(days=JANELA_DIAS - 1), hoje)
+        t0 = int(datetime(ini.year, ini.month, ini.day).timestamp())
+        t1 = int(datetime(fim.year, fim.month, fim.day, 23, 59, 59).timestamp())
+        for status in STATUS_FATURADOS:
+            try:
+                pedidos = cliente.varrer(status, t0, t1)
+            except Exception as e:  # uma janela com problema não derruba as outras
+                erros.append(f"{status} {ini:%d/%m/%Y}: {str(e)[:80]}")
+                continue
+            with Session(engine) as s:
+                for pd in pedidos:
+                    cond = str(pd.get("condicaoPagamento") or "").strip()[:20]
+                    ped = s.get(Pedido, str(pd.get("codigo"))) if pd.get("codigo") is not None else None
+                    if ped is not None and cond and ped.condicao_pagamento != cond:
+                        ped.condicao_pagamento = cond
+                        s.add(ped)
+                        gravados += 1
+                s.commit()
+        janelas += 1
+        _gravar_progresso(engine, {"andamento": True, "ate": fim.isoformat(), "gravados": gravados, "erros": erros[-5:]})
+        ini = fim + timedelta(days=1)
+    return {"ok": not erros, "gravados": gravados, "janelas": janelas, "erros": erros[-5:]}
+
+
+def _rodar_busca(engine) -> None:
+    try:
+        r = preencher_condicoes(engine)
+    except Exception as e:
+        r = {"ok": False, "gravados": 0, "erros": [str(e)[:200]]}
+    r.update(andamento=False, quando=datetime.utcnow().strftime("%Y-%m-%dT%H:%M"))
+    _gravar_progresso(engine, r)
+    _estado["rodando"] = False
+
+
+@router.post("/condicoes/buscar")
+def buscar_condicoes(session: Session = Depends(get_session), _ok: None = Depends(exigir_senha)):
+    from .database import engine
+    with _trava:
+        if _estado["rodando"]:
+            return {"iniciou": False, **_status_condicoes(session)}
+        _estado["rodando"] = True
+    threading.Thread(target=_rodar_busca, args=(engine,), daemon=True).start()
+    return {"iniciou": True, **_status_condicoes(session)}

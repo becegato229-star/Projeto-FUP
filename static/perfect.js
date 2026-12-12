@@ -68,6 +68,8 @@
         A classificação é sempre em dias corridos; a opção "dias úteis" (segunda a sexta, sem feriados) só muda a contagem mostrada.
         Pedidos sem NF (em aberto) e cancelados ficam fora. Clientes com o mesmo nome (filiais) contam juntos.
         ${d.excluidos ? `<br>${FL.plural(d.excluidos, 'pedido', 'pedidos')} de clientes fora da análise.` : ''}
+        ${d.a_vista ? `<br>${FL.plural(d.a_vista, 'pedido à vista fora', 'pedidos à vista fora')} da análise (pela condição de pagamento do Mega).` : ''}
+        ${d.sem_condicao ? `<br>${FL.plural(d.sem_condicao, 'pedido', 'pedidos')} sem condição de pagamento conhecida (entram na análise) — use "Pedidos à vista › Buscar condições no Mega".` : ''}
         ${d.de ? `<br>Entregas de ${FL.data(d.de)} a ${FL.data(d.ate)}.` : ''}</div></section>`;
   }
 
@@ -77,7 +79,8 @@
       <div class="fl-acoes-topo" style="flex-wrap:wrap">
         <div class="seg" role="group" aria-label="Período" style="grid-template-columns:repeat(5,auto)">${PERIODOS.map((p) => `<button type="button" data-periodo="${p[0]}" aria-pressed="${p[0] === st.periodo}">${p[1]}</button>`).join('')}</div>
         <div class="seg" role="group" aria-label="Contagem" style="grid-template-columns:repeat(2,auto)"><button type="button" data-contagem="corridos" aria-pressed="${!st.uteis}">Dias corridos</button><button type="button" data-contagem="uteis" aria-pressed="${st.uteis}">Dias úteis</button></div>
-        <button type="button" class="btn sec" data-fora>Clientes fora da análise</button></div></div>`;
+        <button type="button" class="btn sec" data-fora>Clientes fora da análise</button>
+        <button type="button" class="btn sec" data-vista>Pedidos à vista</button></div></div>`;
     const abas = FL.htmlAbas([
       { id: 'atrasados', rotulo: 'Atrasados', qtd: d ? FL.num(d.atrasados.qtd) : '' },
       { id: 'adiantados', rotulo: 'Adiantados', qtd: d ? FL.num(d.adiantados.qtd) : '' }], st.aba, 'Abas do Perfect Delivery');
@@ -108,6 +111,52 @@
     return g;
   }
 
+
+  // Pedidos à vista: escolhe quais condições de pagamento do Mega contam como à vista
+  async function abrirAVista() {
+    let r = await FL.api('GET', '/api/v2/perfect-delivery/condicoes', null, { senha: true });
+    if (!r) return;
+    const marcadas = new Set(r.condicoes.filter((c) => c.a_vista).map((c) => c.codigo));
+    let tempo = null;
+    const status = (x) => x.rodando ? 'Buscando no Mega… (leva alguns minutos; pode fechar esta janela)'
+      : x.ultima ? (x.ultima.andamento ? 'Buscando… até ' + FL.data(x.ultima.ate) : (x.ultima.ok ? 'Última busca: ' : 'Última busca com erro: ') + FL.plural(x.ultima.gravados || 0, 'pedido atualizado', 'pedidos atualizados') + ((x.ultima.erros || []).length ? ' · ' + x.ultima.erros[0] : '')) : 'Ainda não buscou as condições no Mega.';
+    const corpo = () => `<p class="dash-nota" data-status>${esc(status(r))}</p>
+      <button type="button" class="btn sec" data-buscar-cond ${r.rodando ? 'disabled' : ''} style="align-self:flex-start;margin:6px 0 14px">Buscar condições no Mega</button>
+      <p style="margin:0 0 8px"><b>Marque as condições que são à vista</b>${r.sem_condicao ? ` <span class="dash-nota">(${FL.plural(r.sem_condicao, 'pedido', 'pedidos')} ainda sem condição)</span>` : ''}</p>
+      ${r.condicoes.length ? `<div class="chips">${r.condicoes.map((c) => `<button type="button" class="chip" data-cond="${esc(c.codigo)}" aria-pressed="${marcadas.has(c.codigo)}">${esc(c.codigo)} · ${FL.num(c.pedidos)}</button>`).join('')}</div>` : '<p class="dash-vazio">Nenhuma condição guardada ainda. Clique em "Buscar condições no Mega".</p>'}`;
+    const g = FL.gaveta({
+      sobre: 'PERFECT DELIVERY', titulo: 'Pedidos à vista',
+      sub: 'Pedidos com as condições marcadas ficam fora da análise. Cada botão mostra o código da condição de pagamento e quantos pedidos faturados têm.',
+      html: '<div data-cond-area></div>', semAutor: true, botao: 'Salvar e recalcular',
+      aoFechar: () => { clearInterval(tempo); },
+      aoSalvar: async () => {
+        const x = await FL.api('PUT', '/api/v2/perfect-delivery/a-vista', { codigos: [...marcadas] }, { senha: true });
+        if (!x) return false;
+        carregar();
+        return true;
+      }
+    });
+    const area = g.querySelector('[data-cond-area]');
+    const desenharG = () => { area.innerHTML = corpo(); };
+    desenharG();
+    g.addEventListener('click', async (e) => {
+      const c = e.target.closest('[data-cond]');
+      if (c) { const v = c.dataset.cond; marcadas.has(v) ? marcadas.delete(v) : marcadas.add(v); desenharG(); return; }
+      if (e.target.closest('[data-buscar-cond]')) {
+        const x = await FL.api('POST', '/api/v2/perfect-delivery/condicoes/buscar', null, { senha: true });
+        if (!x) return;
+        r = Object.assign(r, x); desenharG();
+        clearInterval(tempo);
+        tempo = setInterval(async () => {
+          const n = await FL.api('GET', '/api/v2/perfect-delivery/condicoes', null, { senha: true, silencioso: true });
+          if (!n) return;
+          r = n; desenharG();
+          if (!n.rodando) clearInterval(tempo);
+        }, 6000);
+      }
+    });
+  }
+
   function ligarEventos() {
     el.addEventListener('click', (e) => {
       const t = e.target.closest('button, tr[data-abrir]');
@@ -116,6 +165,7 @@
       if (t.dataset.periodo) { st.periodo = t.dataset.periodo; carregar(); return; }
       if (t.dataset.contagem) { st.uteis = t.dataset.contagem === 'uteis'; carregar(); return; }
       if ('fora' in t.dataset) { abrirForaDaAnalise(); return; }
+      if ('vista' in t.dataset) { abrirAVista(); return; }
       if (t.dataset.ordenar) { const c = t.dataset.ordenar; st.ordem = { col: c, dir: st.ordem.col === c ? -st.ordem.dir : (c === 'nome' ? 1 : -1) }; desenhar(); return; }
       if ('todos' in t.dataset) { st.todos = !st.todos; desenhar(); return; }
       if (t.dataset.abrir) { const n = t.dataset.abrir; st.aberto.has(n) ? st.aberto.delete(n) : st.aberto.add(n); desenhar(); }

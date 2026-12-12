@@ -165,6 +165,7 @@ def resumir(pedido: dict, vinculados: Optional[dict] = None) -> dict:
     vinculados = vinculados or {}
     return {
         "situacao": pedido.get("status"),
+        "condicao_pagamento": str(pedido.get("condicaoPagamento") or "").strip()[:20] or None,
         "data_emissao": _data(pedido.get("dataEmissao")),
         "cod_cliente": _codigo(pedido.get("cliente")),
         "cod_transportadora": _codigo(pedido.get("transportadora")),
@@ -217,6 +218,10 @@ def _guardar(session: Session, numero: int, dados: Optional[dict], erro: Optiona
         setattr(linha, campo, valor)
     linha.consultado_em, linha.erro, linha.erro_em = agora, None, None
     session.add(linha)
+    ped = session.get(Pedido, chave)   # Perfect Delivery: a condição de pagamento acompanha o pedido
+    if ped is not None and dados.get("condicao_pagamento") and ped.condicao_pagamento != dados["condicao_pagamento"]:
+        ped.condicao_pagamento = dados["condicao_pagamento"]
+        session.add(ped)
     session.commit()
     return "ok"
 

@@ -53,6 +53,7 @@ class Pedido(SQLModel, table=True):
     aguardando_cliente_por: Optional[str] = None
     uf: Optional[str] = None                     # "U.F." do Dashboard de vendas (pela NF)
     municipio: Optional[str] = None              # "Município" do Dashboard de vendas (pela NF)
+    condicao_pagamento: Optional[str] = None     # código da condição de pagamento do Mega (ex.: "30", "30B"); Perfect Delivery
 
     updated_at: datetime = Field(default_factory=datetime.utcnow)
 
@@ -652,6 +653,7 @@ class MegaPedido(SQLModel, table=True):
     itens_json: Optional[str] = None         # [{seq, codigo, qtd, faturada, entregue, situacao, entrega}]
     nfs_json: Optional[str] = None           # [{numero, serie, emissao, saida}]
     aprovado_em: Optional[datetime] = None
+    condicao_pagamento: Optional[str] = None  # "condicaoPagamento" do pedido no Mega
     consultado_em: Optional[datetime] = None  # última consulta que deu certo
     vinculos_em: Optional[datetime] = None    # última vez que NFs/OE foram consultadas (varredura por lista)
     erro: Optional[str] = None
