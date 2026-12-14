@@ -94,7 +94,7 @@ def ler(agora: datetime | None = None) -> dict:
         d = json.loads(dados)
         # Semanas que já passaram (a cópia pode ser de sexta à noite) saem na hora
         seg_atual = (agora - timedelta(days=agora.weekday())).strftime("%Y-%m-%d")
-        # Semanas passadas ficam se a consulta as marcou (até 4 semanas para trás).
+        # Semanas passadas ficam se a consulta as marcou (têm pedido em aberto, até 4 semanas para trás).
         atrasadas = {x["key"] for x in d["semanas"] if x.get("atrasada")}
         manter = lambda k: k >= seg_atual or k in atrasadas
         resp["semanas"] = [s for s in d["semanas"] if manter(s["key"])]
@@ -105,9 +105,9 @@ def ler(agora: datetime | None = None) -> dict:
 def _assinatura() -> list:
     """Produtos que a cópia guardada cobre; se a lista mudar, a cópia fica defasada."""
     from pcp.megaerp import PRODUTOS
-    # A consulta passou a incluir as últimas semanas passadas com todos os pedidos (faturados ou não);
+    # A consulta inclui semanas passadas que ainda têm pedido em aberto (com os faturados delas);
     # mudar isto faz o agendador refazer a consulta logo após o deploy.
-    return [p["label"] for p in PRODUTOS] + ["+passadas-com-faturados"]
+    return [p["label"] for p in PRODUTOS] + ["+atrasadas-com-aberto"]
 
 
 def _consultar_e_guardar(slot: datetime) -> bool:

@@ -150,14 +150,15 @@ def _nomes_clientes(con, codigos: set[int]) -> dict[int, str]:
     return {cod: nome for cod, nome in rows if nome}
 
 
-# Quantas semanas já passadas ainda aparecem no gráfico (com todos os pedidos, faturados ou não).
+# Quantas semanas já passadas ainda podem aparecer no gráfico (só se tiverem pedido em aberto;
+# aí aparecem com todos os pedidos, inclusive os faturados).
 SEMANAS_ATRASADAS = 4
 
 
 def vendas_semanais(con, dias: int = 45) -> tuple[list[dict], dict[str, list[dict]]]:
     """Agrupa os itens buscados AO VIVO na API por semana de entrega
-    (segunda–sexta): semana atual em diante + as últimas semanas passadas, com
-    todos os pedidos (faturados ou não), marcadas "(passada)". Retorna
+    (segunda–sexta): semana atual em diante + semanas passadas que ainda têm pedido
+    em aberto (com todos os pedidos dela, inclusive faturados), marcadas "(atrasada)". Retorna
     (semanas, detalhe) — `detalhe["<segunda-YYYY-MM-DD>|<produto>"]` traz a
     lista de pedidos que compõem aquela barra, para o drill-down no front."""
     itens = _buscar_itens_ge_3000(dias)
@@ -178,8 +179,8 @@ def vendas_semanais(con, dias: int = 45) -> tuple[list[dict], dict[str, list[dic
         inicio = (dt - timedelta(days=dt.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
         atrasada = inicio < inicio_semana_atual
         if atrasada:
-            # Semana que já passou: entram TODOS os pedidos (faturados ou não), até
-            # SEMANAS_ATRASADAS semanas para trás.
+            # Semana que já passou (até SEMANAS_ATRASADAS para trás): entram todos os pedidos,
+            # faturados ou não; depois, a semana só fica se tiver pelo menos um pedido em aberto.
             if inicio < inicio_semana_atual - timedelta(weeks=SEMANAS_ATRASADAS):
                 continue
         fim = inicio + timedelta(days=4)
@@ -188,7 +189,7 @@ def vendas_semanais(con, dias: int = 45) -> tuple[list[dict], dict[str, list[dic
         if key not in semanas:
             semanas[key] = {
                 "key": key,
-                "label": f"{inicio.strftime('%d/%m')}-{fim.strftime('%d/%m')}" + (" (passada)" if atrasada else ""),
+                "label": f"{inicio.strftime('%d/%m')}-{fim.strftime('%d/%m')}" + (" (atrasada)" if atrasada else ""),
                 "ordem": key,
                 "atrasada": atrasada,
             }
@@ -202,6 +203,15 @@ def vendas_semanais(con, dias: int = 45) -> tuple[list[dict], dict[str, list[dic
             "status":         it["status_pedido"],
             "tipo":           it["tipo"],
         })
+
+    # Semana passada sem nenhum pedido em aberto (tudo faturado) sai do gráfico.
+    for key in [k for k, v in semanas.items() if v.get("atrasada")]:
+        abertos = any(d["status"] != "faturado"
+                      for dk, lista in detalhe.items() if dk.split("|")[0] == key for d in lista)
+        if not abertos:
+            del semanas[key]
+            for dk in [dk for dk in detalhe if dk.split("|")[0] == key]:
+                del detalhe[dk]
 
     nomes = _nomes_clientes(con, {v["cliente_codigo"] for v in itens if v["cliente_codigo"]})
     for lista in detalhe.values():
